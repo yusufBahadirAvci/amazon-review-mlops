@@ -115,5 +115,11 @@ No tool or language restrictions from the professor; the result is what matters.
 ## 8. Next tasks
 - Ceylin: open the PR for branch "feature/auto-retrain" and get CI green.
 - Bahadır: Prometheus (/metrics endpoint, prometheus service in docker-compose).
+- Bahadır (after Prometheus): demo page. One simple HTML page served by FastAPI from app/: the user pastes an Amazon product URL (or uploads a saved HTML page), the system crawls the reviews, classifies each one with /api/predict, and shows:
+  - the share of positive/neutral/negative,
+  - the reviews where the star rating and the predicted sentiment disagree (e.g. 5 stars but negative text),
+  - the model version.
+  - Purpose: the live demo in the final presentation. Also prepare saved HTML pages and a screen recording as a backup in case Amazon blocks live crawling.
+- Ceylin: model improvement. Start with error analysis (confusion matrix and misclassified examples), then try quick wins, then sentence embeddings. Compare every attempt in MLflow; the promotion rule decides what goes to production.
 - Together: build the auto-retrain trigger as a local scheduler, run an end-to-end test (crawler -> /api/predict -> drift -> retrain -> reload), then README, report and presentation.
 - Together (small PR): update CLAUDE.md with the tests/ rule and the requirements-api.txt note (see section 4).

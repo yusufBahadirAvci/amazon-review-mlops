@@ -86,10 +86,11 @@ No tool or language restrictions from the professor; the result is what matters.
   - --source sample uses categories not used in training (Video_Games, Pet_Supplies).
   - drift_detected uses only the trigger columns text_length and word_count. rating and prediction are information only, because the balanced training data always differs from real reviews (~66% positive).
   - Writes HTML + JSON to monitoring/reports/ (gitignored) and logs to the MLflow experiment "drift-monitoring".
-- monitoring/retrain_pipeline.py: drift_report.py -> newest JSON -> if drift_detected: validate_data.py (stop on exit 1) -> train.py -> if the production version changed: POST {API_URL}/api/model/reload (API_URL default http://localhost:8000).
+  - monitoring/retrain_pipeline.py: drift_report.py -> newest JSON -> if drift_detected: validate_data.py (stop on exit 1) -> train.py -> if the production version changed: POST {API_URL}/api/model/reload (API_URL default http://localhost:8000).
   - Options: --source db|sample, --trials N, --force (skip the drift check).
   - Exit codes: 0 ok or nothing to do, 1 invalid data, 2 a step failed.
   - Real run (--source sample --trials 3): drift -> validation -> version 4 (F1 0.6795) not promoted, production stayed 3, no API reload.
+  - monitoring/scheduler.py (local trigger, approved by Bahadır): runs retrain_pipeline.py every --interval-minutes (default 1440 = daily); options --source, --trials, --force, --once. Each run is appended to monitoring/reports/scheduler_history.jsonl (start time, duration, exit code, result). Local on purpose: a GitHub Actions cron cannot reach our local MLflow/Postgres. 5 tests in tests/test_scheduler.py. Real run (--once --source sample --trials 3): exit 0 in 59.8 s, production stayed 3.
 
 ### Application and infrastructure (Bahadır)
 - Python skeleton: FastAPI /health, routes, DB models; crawler (parser, rating, service) with tests on saved Amazon / captcha pages.
@@ -110,10 +111,8 @@ No tool or language restrictions from the professor; the result is what matters.
 
 ### Not started
 - Prometheus metrics.
-- Auto-retrain trigger (scheduler). A GitHub Actions cron runs in the cloud and cannot reach our local MLflow/Postgres, so the trigger should run locally (e.g. a scheduler service in docker-compose).
 
 ## 8. Next tasks
-- Ceylin: open the PR for branch "feature/auto-retrain" and get CI green.
 - Bahadır: Prometheus (/metrics endpoint, prometheus service in docker-compose).
 - Bahadır (after Prometheus): demo page. One simple HTML page served by FastAPI from app/: the user pastes an Amazon product URL (or uploads a saved HTML page), the system crawls the reviews, classifies each one with /api/predict, and shows:
   - the share of positive/neutral/negative,
@@ -121,5 +120,5 @@ No tool or language restrictions from the professor; the result is what matters.
   - the model version.
   - Purpose: the live demo in the final presentation. Also prepare saved HTML pages and a screen recording as a backup in case Amazon blocks live crawling.
 - Ceylin: model improvement. Start with error analysis (confusion matrix and misclassified examples), then try quick wins, then sentence embeddings. Compare every attempt in MLflow; the promotion rule decides what goes to production.
-- Together: build the auto-retrain trigger as a local scheduler, run an end-to-end test (crawler -> /api/predict -> drift -> retrain -> reload), then README, report and presentation.
+- Together: run an end-to-end test (crawler -> /api/predict -> drift -> retrain -> reload), then README, report and presentation.
 - Together (small PR): update CLAUDE.md with the tests/ rule and the requirements-api.txt note (see section 4).

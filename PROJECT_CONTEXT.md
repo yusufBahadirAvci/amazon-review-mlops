@@ -77,6 +77,7 @@ No tool or language restrictions from the professor; the result is what matters.
 ### Model (Ceylin)
 - training/train.py: 70/15/15 stratified split (seed 42), TF-IDF + LogisticRegression/LinearSVC, 20 Optuna trials (--trials N). Experiment "sentiment-training" with nested trial runs. Logs params, data_md5, metrics and classification_report.txt; registers "sentiment-model".
 - Promotion rule: the "production" alias moves only if the new test_f1_macro is strictly greater than the current production's.
+- - train.py --include-crawled (used by retrain_pipeline.py): crawled reviews are cleaned, labeled by their stars, checked with Great Expectations and added to the train split only; the test split never changes. MLflow params: include_crawled, crawled_rows. If the database is unreachable, training continues with the Hugging Face data only. 4 tests in tests/test_training.py.
 - Current production: version 3, trained with MLflow 2.22.4. Test macro F1 0.7001, accuracy 0.70. Per class F1: negative 0.69, neutral 0.59 (weakest), positive 0.82.
 - The "Default" MLflow experiment is never used (it has an old artifact location).
 

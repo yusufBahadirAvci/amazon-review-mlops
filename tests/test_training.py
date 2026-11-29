@@ -62,3 +62,64 @@ def test_data_version_reads_md5_from_dvc_file(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(train, "DVC_FILE", dvc_file)
     assert train.data_version() == "abc123"
+
+
+def test_prepare_crawled_cleans_and_labels_by_stars():
+    raw = pd.DataFrame(
+        {
+            "text": [
+                "Great product",
+                "  ",
+                "n/a",
+                "Great product",
+                "Already in training data",
+                "It is okay",
+                None,
+            ],
+            "rating": [5, 4, 3, 5, 2, 3, 1],
+        }
+    )
+    known = {"Already in training data"}
+
+    crawled = train.prepare_crawled(raw, known)
+
+    # empty, "n/a", duplicate, known and missing texts are removed
+    assert crawled["text"].tolist() == ["Great product", "It is okay"]
+    assert crawled["label"].tolist() == ["positive", "neutral"]
+    assert set(crawled["source"]) == {"crawler"}
+
+
+def test_add_to_train_changes_only_the_train_split():
+    x_train = pd.DataFrame({"text": ["a", "b"]})
+    y_train = pd.Series(["positive", "negative"])
+    crawled = pd.DataFrame(
+        {"text": ["c"], "rating": [3], "label": ["neutral"], "source": ["crawler"]}
+    )
+
+    new_x, new_y = train.add_to_train(x_train, y_train, crawled)
+
+    assert new_x["text"].tolist() == ["a", "b", "c"]
+    assert new_y.tolist() == ["positive", "negative", "neutral"]
+
+
+def test_add_to_train_with_no_crawled_reviews_keeps_data():
+    x_train = pd.DataFrame({"text": ["a"]})
+    y_train = pd.Series(["positive"])
+    empty = pd.DataFrame(columns=train.CRAWLED_COLUMNS)
+
+    new_x, new_y = train.add_to_train(x_train, y_train, empty)
+
+    assert new_x is x_train
+    assert new_y is y_train
+
+
+def test_load_crawled_returns_empty_when_database_is_down(monkeypatch):
+    def broken_db():
+        raise ConnectionError("database is down")
+
+    monkeypatch.setattr(train, "read_crawled_reviews", broken_db)
+
+    crawled = train.load_crawled(set())
+
+    assert crawled.empty
+    assert list(crawled.columns) == train.CRAWLED_COLUMNS

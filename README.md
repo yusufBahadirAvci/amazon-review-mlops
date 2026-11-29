@@ -303,7 +303,7 @@ The script exits with code 0 if every check passes and 1 otherwise, so the retra
 3. **Tuning:** Optuna (TPE sampler, 20 trials by default, `--trials N`) maximizes the validation macro F1. Search space: classifier, `C` (0.01-10, log scale), n-grams (1-2), `min_df` (1-5), `max_features` (20k / 50k / 100k), `sublinear_tf`.
 4. **Final model:** the best settings are retrained on train + validation and scored once on the untouched test set.
 
-**MLflow tracking.** Experiment `sentiment-training`: one parent run `optuna-search`, one nested run per trial. Logged: parameters, `data_md5`, `n_trials`, `train_rows`, `best_val_f1_macro`, `test_f1_macro`, `test_accuracy`, `classification_report.txt` and the model with its input signature.
+**MLflow tracking.** Experiment `sentiment-training`: one parent run `optuna-search`, one nested run per trial. Logged: parameters, `data_md5`, `n_trials`, `train_rows`, `include_crawled`, `crawled_rows`, `best_val_f1_macro`, `test_f1_macro`, `test_accuracy`, `classification_report.txt` and the model with its input signature.
 
 **Model registry and promotion.** Every run registers a new version of `sentiment-model`. The alias `production` moves to the new version **only if its test macro F1 is strictly higher** than the current production version's, so a weaker model never replaces a better one automatically. The API loads `models:/sentiment-model@production`.
 
@@ -319,8 +319,9 @@ The script exits with code 0 if every check passes and 1 otherwise, so the retra
 Neutral is the hardest class: 3-star reviews often mix praise and complaints ("good, but shipping was slow").
 
 ```bash
-python training/train.py              # 20 Optuna trials
-python training/train.py --trials 3   # quick run
+python training/train.py                     # 20 Optuna trials
+python training/train.py --trials 3          # quick run
+python training/train.py --include-crawled   # also learn from crawled reviews
 ```
 
 ## Drift detection and auto-retrain
@@ -354,7 +355,7 @@ python monitoring/scheduler.py --once --source sample --trials 3   # one demo ru
 python monitoring/scheduler.py                                     # every 24 h
 ```
 
-> **Known limitation:** retraining currently uses the same Hugging Face training data, so with the same seed the new model scores the same and is not promoted. The next step is to add crawled reviews (labeled by their stars and validated with Great Expectations) to the training split only, keeping the test set fixed so the comparison stays fair.
+> **Retraining with crawled data:** `retrain_pipeline.py` runs `train.py --include-crawled`. Crawled reviews from the `reviews` table are cleaned, labeled by their stars, checked with Great Expectations and added to the **train split only**. The validation and test splits never change, so the comparison with the production model stays fair. MLflow logs `include_crawled` and `crawled_rows`. With only a few crawled reviews the score barely changes (2 reviews → 21,002 train rows); the effect grows as the crawler collects more data.
 
 ## Demo screenshots
 
@@ -425,7 +426,7 @@ Results of the current production model on the test set (15% of the 30,000 revie
 
 - **Balanced training data:** the training data has the same number of reviews per class, but real reviews are mostly positive (about 66%). The results above may therefore differ on real reviews.
 - **Neutral is the hardest class:** it has the lowest F1 (0.59).
-- **Crawled reviews are not training data:** they are used for drift detection only. Retraining uses the same versioned CSV file until that file is updated.
+- **Few crawled reviews so far:** when retraining, crawled reviews are added to the train split, but the crawler has collected only a few, so they barely change the model yet.
 - **Live crawling can be blocked:** in this case, only the HTML file mode works.
 
 ## Team and workflow

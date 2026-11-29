@@ -105,7 +105,7 @@ def run_pipeline(source: str, trials: int, force: bool, api_url: str, client: Ml
         return EXIT_INVALID_DATA
 
     before = production_version(client)
-    if run_step("Training", ["training/train.py", "--trials", str(trials)]):
+    if run_step("Training", ["training/train.py", "--trials", str(trials), "--include-crawled"]):
         print("Training failed.")
         return EXIT_STEP_FAILED
     after = production_version(client)

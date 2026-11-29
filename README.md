@@ -258,19 +258,157 @@ rate(process_cpu_seconds_total{job="api"}[5m])
 
 ## Data and validation
 
-TODO (Ceylin)
+**Training data.** 30,000 English Amazon reviews from the Hugging Face dataset [McAuley-Lab/Amazon-Reviews-2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023), built by `data/download_data.py`:
+
+- 10 product categories: All_Beauty, Amazon_Fashion, Appliances, Baby_Products, Cell_Phones_and_Accessories, Electronics, Home_and_Kitchen, Office_Products, Sports_and_Outdoors, Toys_and_Games.
+- Labels come from the star rating (same rule as the crawler): 1-2 = negative, 3 = neutral, 4-5 = positive.
+- Balanced: 1,000 reviews per class per category (10,000 per class), sampled from the first 100,000 reviews of each category with `RANDOM_SEED = 42`. The files are streamed, not fully downloaded.
+- Cleaning: empty texts, duplicates and placeholder texts like "n/a", "null", "none" are removed.
+- Columns: `text, rating, label, category, source`.
+
+> We first looked at `Cleanlab/amazon-reviews`, but it has no star ratings and no neutral class, so it could not support our 3-class contract.
+
+**Versioning with DVC.** `data/raw/amazon_reviews.csv` is not stored in Git. Git only stores `data/raw/amazon_reviews.csv.dvc`, which holds the file's md5. The data itself is pushed to a DagsHub remote (`dagshub`). Every training run logs this md5 to MLflow as `data_md5`, so each model can be traced back to the exact data it was trained on.
+
+```bash
+# get the data (DagsHub collaborators; credentials stay in .dvc/config.local)
+dvc remote modify dagshub --local auth basic
+dvc remote modify dagshub --local user <dagshub_username>
+dvc remote modify dagshub --local password <dagshub_token>
+dvc pull
+
+# or rebuild it from Hugging Face (same file, same md5)
+python data/download_data.py
+```
+
+**Validation with Great Expectations.** `data/validate_data.py` runs 10 checks before training:
+
+| Check | Rule |
+|---|---|
+| Columns exist | `text`, `rating`, `label` |
+| No missing values | in `text`, `rating`, `label` |
+| Text not empty | length >= 1 |
+| Rating range | 1 to 5 |
+| Label set | `negative`, `neutral`, `positive` |
+| Size | at least 1,000 rows |
+
+The script exits with code 0 if every check passes and 1 otherwise, so the retrain pipeline stops on broken data. These checks caught a real bug: one review whose text was literally "n/a", which pandas reads as a missing value. That is why the CSV is always read with `keep_default_na=False`.
 
 ## Model training and MLflow
 
-TODO (Ceylin)
+`training/train.py` trains the sentiment model:
+
+1. **Split:** 70% train / 15% validation / 15% test, stratified, seed 42 (21,000 / 4,500 / 4,500 reviews).
+2. **Model:** a scikit-learn `Pipeline` with TF-IDF on the `text` column and a linear classifier (LogisticRegression or LinearSVC). Preprocessing is part of the model, so the API sends raw text.
+3. **Tuning:** Optuna (TPE sampler, 20 trials by default, `--trials N`) maximizes the validation macro F1. Search space: classifier, `C` (0.01-10, log scale), n-grams (1-2), `min_df` (1-5), `max_features` (20k / 50k / 100k), `sublinear_tf`.
+4. **Final model:** the best settings are retrained on train + validation and scored once on the untouched test set.
+
+**MLflow tracking.** Experiment `sentiment-training`: one parent run `optuna-search`, one nested run per trial. Logged: parameters, `data_md5`, `n_trials`, `train_rows`, `best_val_f1_macro`, `test_f1_macro`, `test_accuracy`, `classification_report.txt` and the model with its input signature.
+
+**Model registry and promotion.** Every run registers a new version of `sentiment-model`. The alias `production` moves to the new version **only if its test macro F1 is strictly higher** than the current production version's, so a weaker model never replaces a better one automatically. The API loads `models:/sentiment-model@production`.
+
+**Current production model (version 3):**
+
+| Class | F1 |
+|---|---|
+| negative | 0.69 |
+| neutral | 0.59 |
+| positive | 0.82 |
+| **macro avg** | **0.70** (accuracy 0.70) |
+
+Neutral is the hardest class: 3-star reviews often mix praise and complaints ("good, but shipping was slow").
+
+```bash
+python training/train.py              # 20 Optuna trials
+python training/train.py --trials 3   # quick run
+```
 
 ## Drift detection and auto-retrain
 
-TODO (Ceylin)
+**Drift report.** `monitoring/drift_report.py` uses Evidently to compare the training data (reference, 5,000 random rows) with current reviews:
+
+| Column | Role | Why |
+|---|---|---|
+| `text_length`, `word_count` | **trigger** | How people write, i.e. the model's input. If it changes, retraining makes sense. |
+| `rating`, `prediction` | info | Always differ, because the training data is balanced on purpose while real reviews are mostly positive. Reported, but they do not trigger retraining. |
+
+- `--source db` reads the crawled reviews from the PostgreSQL `reviews` table. It needs at least 50 rows; with fewer it stops without a report, because drift on a handful of reviews is misleading.
+- `--source sample` uses Amazon categories the model has never seen (Video_Games, Pet_Supplies), to test the report before the crawler has enough data.
+- Output: an HTML report and a JSON summary (`drift_detected`, per-column scores) in `monitoring/reports/`, also logged to the MLflow experiment `drift-monitoring`.
+
+**Auto-retrain pipeline.** `monitoring/retrain_pipeline.py` connects all steps:
+
+```
+drift_report.py → drift_detected? → validate_data.py → train.py → production changed? → POST /api/model/reload
+     (no: stop)                    (invalid: stop)                 (no: stop, API untouched)
+```
+
+Exit codes: `0` finished or nothing to do, `1` invalid data, `2` a step failed (drift report, training or API reload). `--force` skips the drift check.
+
+**Scheduler.** `monitoring/scheduler.py` runs the pipeline every `--interval-minutes` (default 1440 = daily). It runs on the same machine as the Docker services on purpose: a GitHub Actions cron runs in the cloud and cannot reach our local MLflow and PostgreSQL. Every run is appended to `monitoring/reports/scheduler_history.jsonl` (start time, duration, exit code, result).
+
+```bash
+python monitoring/drift_report.py --source sample
+python monitoring/retrain_pipeline.py --source sample --trials 3
+python monitoring/scheduler.py --once --source sample --trials 3   # one demo run
+python monitoring/scheduler.py                                     # every 24 h
+```
+
+> **Known limitation:** retraining currently uses the same Hugging Face training data, so with the same seed the new model scores the same and is not promoted. The next step is to add crawled reviews (labeled by their stars and validated with Great Expectations) to the training split only, keeping the test set fixed so the comparison stays fair.
 
 ## Demo screenshots
 
-TODO (Ceylin)
+End-to-end test on 29 Nov 2026, with all services running locally (`docker compose up -d --build`).
+
+**1. API is up and the production model is loaded** (`GET /health`)
+
+![health](docs/screenshots/01-health.png)
+
+**2. Crawler (saved HTML fallback):** 3 reviews found, 1 new saved, 1 duplicate and 1 empty review skipped
+
+![crawler](docs/screenshots/02-crawler-html.png)
+
+**3. Crawled reviews stored in PostgreSQL** (`GET /api/reviews`)
+
+![reviews](docs/screenshots/03-reviews.png)
+
+**4. Predictions from the production model** (`POST /api/predict`): neutral (3 stars), positive (4 stars), negative
+
+![predict](docs/screenshots/04-predict.png)
+
+**5. Drift check:** both trigger columns drifted, `drift_detected = True`
+
+![drift terminal](docs/screenshots/05-drift-terminal.png)
+
+**6. Evidently drift report**
+
+![drift report](docs/screenshots/06-drift-report.png)
+
+**7. Scheduler runs the retrain pipeline:** version 7 (F1 0.68) is registered but not promoted, production stays at version 3, no API reload
+
+![scheduler retrain](docs/screenshots/07-scheduler-retrain.png)
+
+**8. Scheduler history** (one JSON line per run)
+
+![scheduler history](docs/screenshots/08-scheduler-history.png)
+
+**9-10. Model reload without restarting the API:** production moved to version 7 and back to 3 (`POST /api/model/reload`)
+
+![reload 3 to 7](docs/screenshots/09-reload-3-to-7.png)
+![reload 7 to 3](docs/screenshots/10-reload-7-to-3.png)
+
+**11. MLflow model registry:** `sentiment-model`, alias `production` → version 3
+
+![mlflow](docs/screenshots/14-mlflow-model.png)
+
+**12-13. Prometheus:** the API target is UP, API memory usage over time
+
+![prometheus targets](docs/screenshots/11-prometheus-targets.png)
+![prometheus ram](docs/screenshots/13-prometheus-ram.png)
+
+**14. CI on GitHub Actions:** tests and Docker build pass on a pull request
+
+![ci](docs/screenshots/12-ci-green.png)
 
 ## Results
 

@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import get_model_settings
 from app.crawler import CrawlerBlockedError, CrawlerError, InvalidCrawlInputError
 from app.db import Base, database_is_up, engine
+from app.metrics import setup_metrics
 from app.ml_model import (
     ModelStore,
     ModelUnavailableError,
@@ -39,6 +40,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Product Review Classifier", lifespan=lifespan)
 app.include_router(router)
 app.include_router(prediction_router)
+setup_metrics(app)
 
 
 def _error(status_code: int, message: str, hint: str | None) -> JSONResponse:

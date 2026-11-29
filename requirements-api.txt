@@ -24,3 +24,6 @@ mlflow
 scikit-learn
 pandas
 setuptools
+
+# Monitoring - Prometheus
+prometheus-fastapi-instrumentator

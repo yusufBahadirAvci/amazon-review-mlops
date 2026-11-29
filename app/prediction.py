@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from app.config import ModelSettings, get_model_settings
+from app.metrics import record_predictions
 from app.ml_model import ModelStore, get_model_store
 
 MAX_TEXTS = 100
@@ -48,9 +49,9 @@ def predict(
     loaded = store.require(settings)
     # Contract: a DataFrame with a "text" column in, one label string per row out
     labels = loaded.model.predict(pd.DataFrame({"text": request.texts}))
-    return PredictResponse(
-        predictions=[str(label) for label in labels], model_version=loaded.version
-    )
+    predictions = [str(label) for label in labels]
+    record_predictions(predictions)
+    return PredictResponse(predictions=predictions, model_version=loaded.version)
 
 
 @router.post("/model/reload")

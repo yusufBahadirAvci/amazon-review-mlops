@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: api
+    metrics_path: /metrics
+    static_configs:
+      # "api" is the service name in docker-compose.yml
+      - targets: ["api:8000"]

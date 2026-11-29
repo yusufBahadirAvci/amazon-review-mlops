@@ -34,6 +34,12 @@ jobs:
       - name: Check formatting
         run: ruff format --check .
 
+      # pytest has its own step below
+      - name: Run pre-commit hooks
+        env:
+          SKIP: pytest
+        run: pre-commit run --all-files
+
       - name: Test
         run: pytest
 

@@ -11,6 +11,7 @@ from typing import Any
 import requests
 
 from app.config import ModelSettings
+from app.metrics import record_model_version
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,7 @@ class ModelStore:
                     hint=_unavailable_hint(settings),
                 ) from exc
             self.current = loaded
+            record_model_version(loaded.version)
             logger.info("Loaded model %s (version %s)", loaded.uri, loaded.version)
             return loaded
 

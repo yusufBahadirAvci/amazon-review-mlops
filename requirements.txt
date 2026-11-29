@@ -38,3 +38,6 @@ evidently==0.7.23
 numpy==1.26.4
 scipy==1.17.1
 cloudpickle==3.1.2
+
+# Monitoring - Prometheus (Bahadır)
+prometheus-fastapi-instrumentator==8.1.0

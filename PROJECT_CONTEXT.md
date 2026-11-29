@@ -28,7 +28,7 @@ No tool or language restrictions from the professor; the result is what matters.
 3. MODEL: sentiment model with Optuna tuning, logged to MLflow Tracking and Model Registry. (done)
 4. DEPLOY: FastAPI /api/predict loading the model from MLflow, multi-stage Docker build, CI with GitHub Actions. (done)
    Note: images are pushed to GitHub Container Registry (ghcr.io); no Docker Hub account is needed.
-5. MONITOR: Evidently drift report (done), auto-retrain pipeline (done, needs a scheduler), Prometheus metrics (not started).
+5. MONITOR: Evidently drift report (done), auto-retrain pipeline (done, needs a scheduler), Prometheus metrics (done, PR feature/prometheus).
 
 ## 4. Roles and folder ownership
 | Owner | Folders / files |
@@ -100,6 +100,7 @@ No tool or language restrictions from the professor; the result is what matters.
   - Multi-stage Dockerfile (python:3.12-slim, non-root, uvicorn on 8000) installs requirements-api.txt with "-c requirements.txt", so all versions come from requirements.txt.
   - "api" service in docker-compose.yml: talks to postgres-db:5432 and http://mlflow-server:5000 inside Docker, waits up to 60 s for MLflow at startup, healthcheck on /health. Start with "docker compose up -d --build" -> http://localhost:8000.
   - GitHub Actions (.github/workflows/ci.yml) on PRs and pushes to main: ruff, ruff format --check, pytest, docker build. On main it also pushes ghcr.io/yusufbahadiravci/amazon-review-mlops.
+- Done (Bahadır, 29 Nov): Prometheus monitoring: GET /metrics (request count, latency, status codes, CPU/RAM, sentiment_predictions_total per label, sentiment_model_info with the loaded version), prometheus service in docker-compose (http://localhost:9090, scrapes api:8000 every 15 s), and CI also runs the pre-commit hooks.
 
 ### MLflow upgrade (Ceylin, PR #10, merged)
 - Server image and client upgraded from 2.11.1 to 2.22.4 (v2.22.5 has no Docker image). Tested first in a separate venv with a temporary server; CI green.
@@ -110,10 +111,10 @@ No tool or language restrictions from the professor; the result is what matters.
   3. Retrain, then move the production alias to the new version once by hand (same data and seed give the same F1, so the promotion rule does not move it).
 
 ### Not started
-- Prometheus metrics.
+- (nothing left here; Prometheus metrics are done in PR feature/prometheus)
 
 ## 8. Next tasks
-- Bahadır: Prometheus (/metrics endpoint, prometheus service in docker-compose).
+- Bahadır: Prometheus (/metrics endpoint, prometheus service in docker-compose) - done in PR feature/prometheus.
 - Bahadır (after Prometheus): demo page. One simple HTML page served by FastAPI from app/: the user pastes an Amazon product URL (or uploads a saved HTML page), the system crawls the reviews, classifies each one with /api/predict, and shows:
   - the share of positive/neutral/negative,
   - the reviews where the star rating and the predicted sentiment disagree (e.g. 5 stars but negative text),

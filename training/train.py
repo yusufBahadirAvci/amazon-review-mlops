@@ -3,12 +3,17 @@
 Steps:
 1. Load data/raw/amazon_reviews.csv and split it 70 / 15 / 15
    (train / validation / test), keeping the class balance.
-2. Optuna tries different settings (classifier type, C, n-grams, ...)
+2. Optional (--include-crawled): add the crawler's reviews from the
+   PostgreSQL "reviews" table to the TRAIN split only. They are cleaned,
+   labeled by their stars (same rule as the training data) and checked with
+   Great Expectations. The test split never changes, so the production
+   comparison stays fair.
+3. Optuna tries different settings (classifier type, C, n-grams, ...)
    and keeps the one with the best macro F1 on the validation set.
    Every trial is logged to MLflow as a nested run.
-3. The best settings are retrained on train + validation and scored
+4. The best settings are retrained on train + validation and scored
    on the untouched test set.
-4. The model is registered as "sentiment-model". It gets the
+5. The model is registered as "sentiment-model". It gets the
    "production" alias only if it beats the current production model.
 
 Project contract: the model takes a DataFrame with a "text" column and
@@ -16,12 +21,14 @@ returns the label string (negative / neutral / positive). TF-IDF lives
 inside the model, so the API needs no extra preprocessing code.
 
 Usage:
-    python training/train.py             # 20 Optuna trials
-    python training/train.py --trials 3  # quick test run
+    python training/train.py                     # 20 Optuna trials
+    python training/train.py --trials 3          # quick test run
+    python training/train.py --include-crawled   # also learn from crawled reviews
 """
 
 import argparse
 import os
+import sys
 from pathlib import Path
 
 import mlflow
@@ -39,6 +46,13 @@ from sklearn.pipeline import Pipeline
 from sklearn.svm import LinearSVC
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    # lets "python training/train.py" import the project's own modules
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from data.download_data import NA_LIKE_TEXTS, rating_to_label  # noqa: E402
+from data.validate_data import validate_reviews  # noqa: E402
+
 DATA_PATH = PROJECT_ROOT / "data" / "raw" / "amazon_reviews.csv"
 DVC_FILE = DATA_PATH.parent / (DATA_PATH.name + ".dvc")
 EXPERIMENT_NAME = "sentiment-training"
@@ -46,14 +60,18 @@ MODEL_NAME = "sentiment-model"
 PRODUCTION_ALIAS = "production"
 RANDOM_SEED = 42
 DEFAULT_TRIALS = 20
+CRAWLED_COLUMNS = ["text", "rating", "label", "source"]
 
 
-def load_data():
-    """Load the dataset and split it into train / validation / test."""
+def load_dataset() -> pd.DataFrame:
+    """The Hugging Face training data (read so that "n/a" stays text)."""
     df = pd.read_csv(DATA_PATH, keep_default_na=False)
-    df = df[df["text"].str.strip() != ""]
-    x, y = df[["text"]], df["label"]
+    return df[df["text"].str.strip() != ""]
 
+
+def split_data(df: pd.DataFrame):
+    """Split into train / validation / test, keeping the class balance."""
+    x, y = df[["text"]], df["label"]
     x_train, x_rest, y_train, y_rest = train_test_split(
         x, y, test_size=0.3, stratify=y, random_state=RANDOM_SEED
     )
@@ -61,6 +79,51 @@ def load_data():
         x_rest, y_rest, test_size=0.5, stratify=y_rest, random_state=RANDOM_SEED
     )
     return x_train, x_val, x_test, y_train, y_val, y_test
+
+
+def read_crawled_reviews() -> pd.DataFrame:
+    """Raw crawled reviews (text, rating) from PostgreSQL."""
+    from monitoring.drift_report import load_current_from_db
+
+    return load_current_from_db()
+
+
+def prepare_crawled(raw: pd.DataFrame, known_texts: set[str]) -> pd.DataFrame:
+    """Clean crawled reviews and label them by their stars.
+
+    Drops empty, placeholder ("n/a", ...) and duplicate texts, and texts that
+    are already in the training data.
+    """
+    df = raw.dropna(subset=["text", "rating"]).copy()
+    df["text"] = df["text"].astype(str).str.strip()
+    df = df[df["text"] != ""]
+    df = df[~df["text"].str.lower().isin(NA_LIKE_TEXTS)]
+    df = df.drop_duplicates(subset="text")
+    df = df[~df["text"].isin(known_texts)]
+    df["rating"] = df["rating"].astype(int)
+    df["label"] = df["rating"].apply(rating_to_label)
+    df["source"] = "crawler"
+    return df[CRAWLED_COLUMNS].reset_index(drop=True)
+
+
+def load_crawled(known_texts: set[str]) -> pd.DataFrame:
+    """Crawled reviews ready for training; empty if the database is unreachable."""
+    try:
+        raw = read_crawled_reviews()
+    except Exception as error:
+        print(f"Warning: could not read crawled reviews ({error}).")
+        print("Training continues with the Hugging Face data only.")
+        return pd.DataFrame(columns=CRAWLED_COLUMNS)
+    return prepare_crawled(raw, known_texts)
+
+
+def add_to_train(x_train, y_train, crawled: pd.DataFrame):
+    """Append crawled reviews to the train split only."""
+    if crawled.empty:
+        return x_train, y_train
+    x_train = pd.concat([x_train, crawled[["text"]]], ignore_index=True)
+    y_train = pd.concat([y_train, crawled["label"]], ignore_index=True)
+    return x_train, y_train
 
 
 def data_version() -> str:
@@ -132,6 +195,7 @@ def production_score(client: MlflowClient) -> float | None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--trials", type=int, default=DEFAULT_TRIALS)
+    parser.add_argument("--include-crawled", action="store_true")
     args = parser.parse_args()
 
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
@@ -139,7 +203,22 @@ def main() -> None:
     mlflow.set_experiment(EXPERIMENT_NAME)
     optuna.logging.set_verbosity(optuna.logging.WARNING)
 
-    x_train, x_val, x_test, y_train, y_val, y_test = load_data()
+    df = load_dataset()
+    x_train, x_val, x_test, y_train, y_val, y_test = split_data(df)
+
+    crawled = pd.DataFrame(columns=CRAWLED_COLUMNS)
+    if args.include_crawled:
+        crawled = load_crawled(set(df["text"]))
+        print(f"Crawled reviews added to the train split: {len(crawled)}")
+        if not crawled.empty:
+            combined = pd.concat(
+                [df[["text", "rating", "label"]], crawled[["text", "rating", "label"]]]
+            )
+            if not validate_reviews(combined):
+                print("Crawled reviews failed validation. Training stopped.")
+                sys.exit(1)
+            x_train, y_train = add_to_train(x_train, y_train, crawled)
+
     print(f"Train: {len(x_train)}  Validation: {len(x_val)}  Test: {len(x_test)}")
     print(f"Running {args.trials} Optuna trials (MLflow: {tracking_uri})")
 
@@ -166,6 +245,8 @@ def main() -> None:
                 "n_trials": args.trials,
                 "train_rows": len(x_full),
                 "data_md5": data_version(),
+                "include_crawled": args.include_crawled,
+                "crawled_rows": len(crawled),
             }
         )
         mlflow.log_metrics(

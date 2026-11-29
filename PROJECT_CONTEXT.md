@@ -101,6 +101,7 @@ No tool or language restrictions from the professor; the result is what matters.
   - "api" service in docker-compose.yml: talks to postgres-db:5432 and http://mlflow-server:5000 inside Docker, waits up to 60 s for MLflow at startup, healthcheck on /health. Start with "docker compose up -d --build" -> http://localhost:8000.
   - GitHub Actions (.github/workflows/ci.yml) on PRs and pushes to main: ruff, ruff format --check, pytest, docker build. On main it also pushes ghcr.io/yusufbahadiravci/amazon-review-mlops.
 - Done (Bahadır, 29 Nov): Prometheus monitoring: GET /metrics (request count, latency, status codes, CPU/RAM, sentiment_predictions_total per label, sentiment_model_info with the loaded version), prometheus service in docker-compose (http://localhost:9090, scrapes api:8000 every 15 s), and CI also runs the pre-commit hooks.
+- Done (Bahadır, 29 Nov): demo page at GET / (one self-contained HTML page, app/static/index.html) with POST /api/analyze ({"url"}) and POST /api/analyze/html (file upload): saves new reviews as the crawler does, classifies all usable reviews on the page, and returns label shares, average stars, model version and the reviews where stars and predicted sentiment disagree.
 
 ### MLflow upgrade (Ceylin, PR #10, merged)
 - Server image and client upgraded from 2.11.1 to 2.22.4 (v2.22.5 has no Docker image). Tested first in a separate venv with a temporary server; CI green.

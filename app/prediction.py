@@ -6,7 +6,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from app.config import ModelSettings, get_model_settings
 from app.metrics import record_predictions
-from app.ml_model import ModelStore, get_model_store
+from app.ml_model import LoadedModel, ModelStore, get_model_store
 
 MAX_TEXTS = 100
 MAX_TEXT_LENGTH = 5000
@@ -42,16 +42,23 @@ class ReloadResponse(BaseModel):
     previous_version: str | None
 
 
+def classify(texts: list[str], loaded: LoadedModel) -> list[str]:
+    """Predict one label per text and count the labels for Prometheus."""
+    # Contract: a DataFrame with a "text" column in, one label string per row out
+    labels = loaded.model.predict(pd.DataFrame({"text": texts}))
+    predictions = [str(label) for label in labels]
+    record_predictions(predictions)
+    return predictions
+
+
 @router.post("/predict")
 def predict(
     request: PredictRequest, store: ModelStoreDep, settings: ModelSettingsDep
 ) -> PredictResponse:
     loaded = store.require(settings)
-    # Contract: a DataFrame with a "text" column in, one label string per row out
-    labels = loaded.model.predict(pd.DataFrame({"text": request.texts}))
-    predictions = [str(label) for label in labels]
-    record_predictions(predictions)
-    return PredictResponse(predictions=predictions, model_version=loaded.version)
+    return PredictResponse(
+        predictions=classify(request.texts, loaded), model_version=loaded.version
+    )
 
 
 @router.post("/model/reload")

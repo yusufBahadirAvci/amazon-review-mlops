@@ -38,6 +38,21 @@ class ReviewOut(BaseModel):
     crawled_at: datetime
 
 
+def read_upload(file: UploadFile) -> bytes:
+    """Content of an uploaded HTML page; rejects empty and too large files."""
+    html = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(html) > MAX_UPLOAD_BYTES:
+        raise InvalidCrawlInputError(
+            "The uploaded file is larger than 5 MB",
+            hint="Upload a single reviews page saved as HTML only.",
+        )
+    if not html.strip():
+        raise InvalidCrawlInputError(
+            "The uploaded file is empty", hint="Save the reviews page as HTML and upload it."
+        )
+    return html
+
+
 @router.post("/crawler/url")
 def crawl_from_url(
     request: CrawlUrlRequest, db: SessionDep, settings: CrawlerSettingsDep
@@ -52,17 +67,7 @@ def crawl_from_html(
     settings: CrawlerSettingsDep,
     source_url: Annotated[str | None, Form()] = None,
 ) -> CrawlResult:
-    html = file.file.read(MAX_UPLOAD_BYTES + 1)
-    if len(html) > MAX_UPLOAD_BYTES:
-        raise InvalidCrawlInputError(
-            "The uploaded file is larger than 5 MB",
-            hint="Upload a single reviews page saved as HTML only.",
-        )
-    if not html.strip():
-        raise InvalidCrawlInputError(
-            "The uploaded file is empty", hint="Save the reviews page as HTML and upload it."
-        )
-    return import_html(html, source_url or None, db, settings)
+    return import_html(read_upload(file), source_url or None, db, settings)
 
 
 @router.get("/reviews")

@@ -28,7 +28,7 @@ No tool or language restrictions from the professor; the result is what matters.
 3. MODEL: sentiment model with Optuna tuning, logged to MLflow Tracking and Model Registry. (done)
 4. DEPLOY: FastAPI /api/predict loading the model from MLflow, multi-stage Docker build, CI with GitHub Actions. (done)
    Note: images are pushed to GitHub Container Registry (ghcr.io); no Docker Hub account is needed.
-5. MONITOR: Evidently drift report (done), auto-retrain pipeline (done, needs a scheduler), Prometheus metrics (not started).
+5. MONITOR: Evidently drift report (done), auto-retrain pipeline (done, needs a scheduler), Prometheus metrics (done, PR feature/prometheus).
 
 ## 4. Roles and folder ownership
 | Owner | Folders / files |
@@ -111,10 +111,10 @@ No tool or language restrictions from the professor; the result is what matters.
   3. Retrain, then move the production alias to the new version once by hand (same data and seed give the same F1, so the promotion rule does not move it).
 
 ### Not started
-- Prometheus metrics.
+- (nothing left here; Prometheus metrics are done in PR feature/prometheus)
 
 ## 8. Next tasks
-- Bahadır: Prometheus (/metrics endpoint, prometheus service in docker-compose).
+- Bahadır: Prometheus (/metrics endpoint, prometheus service in docker-compose) - done in PR feature/prometheus.
 - Bahadır (after Prometheus): demo page. One simple HTML page served by FastAPI from app/: the user pastes an Amazon product URL (or uploads a saved HTML page), the system crawls the reviews, classifies each one with /api/predict, and shows:
   - the share of positive/neutral/negative,
   - the reviews where the star rating and the predicted sentiment disagree (e.g. 5 stars but negative text),

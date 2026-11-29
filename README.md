@@ -318,6 +318,8 @@ The script exits with code 0 if every check passes and 1 otherwise, so the retra
 
 Neutral is the hardest class: 3-star reviews often mix praise and complaints ("good, but shipping was slow").
 
+**Improvement experiments (29 Nov 2026).** The error analysis (`python training/error_analysis.py`, MLflow experiment `error-analysis`) showed that 89% of the 1,345 test errors involve the neutral class, mostly neutral ↔ negative, and that long reviews are harder (macro F1 0.704 under 100 characters, 0.668 over 600). We then extended the Optuna search with word 3-grams and character n-grams (`char_wb`, 2-5). The best trial used character n-grams, but its test macro F1 was 0.6985 against 0.7001 for the production model, so it was registered as version 9 and not promoted. Because it brought no gain and made training slower, we kept the simpler word-only model. Part of the neutral errors is label noise (labels come from stars, and many 3-star reviews read clearly positive or negative). A clear improvement would probably need a model that understands meaning, such as sentence embeddings, which would change the API contract and make the Docker image much bigger.
+
 ```bash
 python training/train.py                     # 20 Optuna trials
 python training/train.py --trials 3          # quick run

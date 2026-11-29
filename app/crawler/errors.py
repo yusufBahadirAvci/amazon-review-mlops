@@ -13,3 +13,7 @@ class CrawlerBlockedError(CrawlerError):
 
 class InvalidCrawlInputError(CrawlerError):
     """The URL or uploaded file cannot be crawled."""
+
+
+class NoReviewsError(CrawlerError):
+    """The page has no reviews that can be analyzed."""

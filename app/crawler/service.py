@@ -24,12 +24,27 @@ class CrawlResult:
     warnings: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class CrawledPage:
+    """Every review parsed from one page, and what happened when saving them."""
+
+    reviews: list[ParsedReview]
+    result: CrawlResult
+    product_id: str | None
+    marketplace: str | None
+
+
 def crawl_url(url: str, db: Session, settings: CrawlerSettings | None = None) -> CrawlResult:
     """Download one Amazon reviews page and save its reviews."""
+    return crawl_page(url, db, settings).result
+
+
+def crawl_page(url: str, db: Session, settings: CrawlerSettings | None = None) -> CrawledPage:
+    """Like crawl_url, but also returns the parsed reviews."""
     settings = settings or get_crawler_settings()
     target = parse_amazon_url(url)
     reviews = parse_reviews(fetch_page(target.url, settings), settings)
-    return _save_reviews(
+    result = _save_reviews(
         reviews,
         db=db,
         settings=settings,
@@ -38,6 +53,7 @@ def crawl_url(url: str, db: Session, settings: CrawlerSettings | None = None) ->
         product_id=target.product_id,
         marketplace=target.marketplace,
     )
+    return CrawledPage(reviews, result, target.product_id, target.marketplace)
 
 
 def fetch_page(url: str, settings: CrawlerSettings) -> bytes:
@@ -73,6 +89,16 @@ def import_html(
     settings: CrawlerSettings | None = None,
 ) -> CrawlResult:
     """Save the reviews from a reviews page that was saved in a browser."""
+    return import_page(html, source_url, db, settings).result
+
+
+def import_page(
+    html: str | bytes,
+    source_url: str | None,
+    db: Session,
+    settings: CrawlerSettings | None = None,
+) -> CrawledPage:
+    """Like import_html, but also returns the parsed reviews."""
     settings = settings or get_crawler_settings()
     target = parse_amazon_url(source_url) if source_url else None
     try:
@@ -82,15 +108,18 @@ def import_html(
             "The uploaded file is a captcha page, not a reviews page",
             hint="Solve the captcha in your browser, reload the reviews page, then save it again.",
         ) from exc
-    return _save_reviews(
+    product_id = target.product_id if target else None
+    marketplace = target.marketplace if target else None
+    result = _save_reviews(
         reviews,
         db=db,
         settings=settings,
         source=ReviewSource.CRAWLER_HTML_FILE,
         source_url=target.url if target else None,
-        product_id=target.product_id if target else None,
-        marketplace=target.marketplace if target else None,
+        product_id=product_id,
+        marketplace=marketplace,
     )
+    return CrawledPage(reviews, result, product_id, marketplace)
 
 
 def content_hash(product_id: str | None, text: str) -> str:
@@ -113,7 +142,9 @@ def _save_reviews(
         result.warnings.append("No reviews found on the page; the CSS selectors may be outdated.")
     limit = settings.max_reviews_per_run
     if len(reviews) > limit:
-        result.warnings.append(f"Only the first {limit} of {len(reviews)} reviews were processed.")
+        result.warnings.append(
+            f"Only the first {limit} of {len(reviews)} reviews were checked for saving."
+        )
         reviews = reviews[:limit]
 
     seen: set[str] = set()

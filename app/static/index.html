@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amazon Review Sentiment Analyzer</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --positive: #1a7f37; --neutral: #6b7280; --negative: #c62828; --line: #d8dce2; --accent: #1f4e8c; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: #f4f5f7; color: #1c2430; font: 16px/1.5 system-ui, "Segoe UI", Arial, sans-serif; }
+  header { background: #16263d; color: #fff; }
+  header div, main { max-width: 920px; margin: 0 auto; padding: 20px 16px; }
+  header div { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+  h1 { margin: 0; font-size: 1.5rem; }
+  header a { color: #c9d8ee; }
+  h2 { margin: 0 0 12px; font-size: 1.15rem; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; }
+  form > div { flex: 1 1 320px; min-width: 0; }
+  input { width: 100%; font: inherit; padding: 9px 10px; border: 1px solid #9aa3b0; border-radius: 6px; background: #fff; }
+  button { align-self: flex-end; font: inherit; font-weight: 600; padding: 10px 20px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled, input:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 3px solid #f2a900; outline-offset: 1px; }
+  .picker { position: relative; display: flex; gap: 10px; align-items: center; padding: 6px; border: 1px solid #9aa3b0; border-radius: 6px; }
+  .picker input { position: absolute; inset: 0; height: 100%; padding: 0; opacity: 0 !important; cursor: pointer; }
+  .picker:focus-within { outline: 3px solid #f2a900; outline-offset: 1px; }
+  .choose { flex: none; padding: 2px 12px; border-radius: 4px; background: #e4e7ec; }
+  #file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .or { margin: 14px 0; color: #586273; }
+  .note { margin: 6px 0 0; color: #586273; font-size: .875rem; }
+  #loading { display: flex; gap: 12px; align-items: center; }
+  .spinner { width: 24px; height: 24px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
+  #error { border-color: #e3a3a3; background: #fdf1f1; }
+  #error p { margin: 0; overflow-wrap: anywhere; }
+  #error-message { font-weight: 600; color: #8c1d1d; }
+  .top { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .top h2 { margin: 0; }
+  .badge { padding: 2px 10px; border-radius: 99px; background: #e4ecf7; color: #1f3f6e; font-size: .875rem; }
+  .bar { display: flex; height: 44px; border-radius: 6px; overflow: hidden; }
+  .bar div { display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; min-width: 0; overflow: hidden; }
+  .positive { background: var(--positive); }
+  .neutral { background: var(--neutral); }
+  .negative { background: var(--negative); }
+  .stats { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 16px 0 0; }
+  .stats dt { display: flex; align-items: center; gap: 6px; color: #586273; font-size: .875rem; }
+  .stats dt i { width: 11px; height: 11px; border-radius: 3px; }
+  .stats dd { margin: 0; font-size: 1.15rem; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .review { padding: 14px 0; border-top: 1px solid var(--line); }
+  .review:first-child { border-top: 0; padding-top: 0; }
+  .review .head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  .stars { color: #a35b00; letter-spacing: 1px; }
+  .tag { padding: 1px 10px; border-radius: 99px; color: #fff; font-size: .875rem; font-weight: 600; }
+  .flag { font-size: .875rem; color: #8c1d1d; font-weight: 600; }
+  .review strong, .review p { overflow-wrap: anywhere; }
+  .review p { margin: 4px 0 0; white-space: pre-line; }
+  #mismatch-section { border-left: 5px solid #f2a900; }
+  details { margin-top: 16px; }
+  details li { font-size: .875rem; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header><div><h1>Amazon Review Sentiment Analyzer</h1><a href="/docs">API docs</a></div></header>
+<main>
+  <section>
+    <form id="url-form">
+      <div>
+        <label for="url">Amazon product URL</label>
+        <input id="url" type="text" inputmode="url" autocomplete="off" placeholder="https://www.amazon.com/dp/...">
+      </div>
+      <button type="submit">Analyze</button>
+    </form>
+    <p class="or">or upload a saved product page</p>
+    <form id="file-form">
+      <div>
+        <label for="file">Saved HTML page</label>
+        <!-- The native file input shows its text in the browser language, so it is made invisible -->
+        <div class="picker">
+          <span class="choose">Choose file</span><span id="file-name">No file chosen</span>
+          <input id="file" type="file" accept=".html,.htm,text/html">
+        </div>
+      </div>
+      <button type="submit">Analyze file</button>
+    </form>
+    <p class="note">English marketplaces only. If the URL field is filled in, it is stored as the source of the uploaded page.</p>
+  </section>
+
+  <section id="loading" role="status" hidden><div class="spinner"></div><span>Analyzing the reviews...</span></section>
+
+  <section id="error" role="alert" hidden>
+    <p id="error-message"></p>
+    <p id="error-hint"></p>
+  </section>
+
+  <div id="results" hidden>
+    <section>
+      <div class="top"><h2 id="product" tabindex="-1"></h2><span id="version" class="badge"></span></div>
+      <div id="bar" class="bar" role="img"></div>
+      <dl id="stats" class="stats"></dl>
+      <details id="warnings"><summary></summary><ul></ul></details>
+    </section>
+    <section id="mismatch-section">
+      <h2>Stars vs. text disagree</h2>
+      <ul id="mismatches"></ul>
+    </section>
+    <section>
+      <h2>All reviews</h2>
+      <ul id="reviews"></ul>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const LABELS = ["positive", "neutral", "negative"];
+const percent = (share) => (share * 100).toFixed(1) + "%";
+
+// Review texts come from the internet: only ever use textContent, never innerHTML
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function showError(message, hint) {
+  $("error-message").textContent = message;
+  $("error-hint").textContent = hint || "";
+  $("error").hidden = false;
+}
+
+function reviewItem(review) {
+  const item = el("li", "review");
+  const head = el("div", "head");
+  const stars = el("span", "stars", "★".repeat(review.stars) + "☆".repeat(5 - review.stars));
+  stars.setAttribute("role", "img");
+  stars.setAttribute("aria-label", review.stars + " out of 5 stars");
+  head.append(stars, el("span", "tag " + (LABELS.includes(review.label) ? review.label : "neutral"), review.label));
+  if (review.mismatch) head.append(el("span", "flag", "Stars and text disagree"));
+  item.append(head);
+  if (review.title) item.append(el("strong", "", review.title));
+  item.append(el("p", "", review.text));
+  return item;
+}
+
+function stat(name, value, color) {
+  const group = el("div");
+  const term = el("dt");
+  if (color) term.append(el("i", color));
+  term.append(name);
+  group.append(term, el("dd", "", value));
+  return group;
+}
+
+function showResults(data) {
+  $("product").textContent = [data.product_id, data.marketplace].filter(Boolean).join(" on ") || "Uploaded page";
+  $("version").textContent = "Model version " + data.model_version;
+
+  $("bar").replaceChildren();
+  $("stats").replaceChildren(
+    stat("Reviews", data.total_reviews),
+    stat("Average stars", data.average_stars.toFixed(2) + " / 5"),
+  );
+  for (const label of LABELS) {
+    const { count, share } = data.labels[label];
+    if (count > 0) {
+      // A very small part has no room for its number; the list below always shows it
+      const part = el("div", label, share >= 0.08 ? percent(share) : "");
+      part.style.flex = count + " 1 0";
+      $("bar").append(part);
+    }
+    $("stats").append(stat(label[0].toUpperCase() + label.slice(1), count + " (" + percent(share) + ")", label));
+  }
+  $("bar").setAttribute("aria-label",
+    LABELS.map((label) => label + " " + percent(data.labels[label].share)).join(", "));
+
+  $("warnings").hidden = data.warnings.length === 0;
+  $("warnings").open = false;
+  $("warnings").querySelector("summary").textContent = "Crawler warnings (" + data.warnings.length + ")";
+  $("warnings").querySelector("ul").replaceChildren(...data.warnings.map((text) => el("li", "", text)));
+
+  const mismatches = data.reviews.filter((review) => review.mismatch);
+  $("mismatches").replaceChildren(...mismatches.map(reviewItem));
+  if (mismatches.length === 0) {
+    $("mismatches").append(el("li", "", "No disagreement found on this page."));
+  }
+  $("reviews").replaceChildren(...data.reviews.map(reviewItem));
+  $("results").hidden = false;
+  $("product").focus();
+}
+
+async function analyze(path, options) {
+  const controls = document.querySelectorAll("button, input");
+  $("error").hidden = true;
+  $("results").hidden = true;
+  $("loading").hidden = false;
+  controls.forEach((control) => { control.disabled = true; });
+  try {
+    const response = await fetch(path, options);
+    // An unexpected server error is plain text, not our JSON format
+    const body = await response.json().catch(() => null);
+    if (response.ok && body) {
+      showResults(body);
+    } else {
+      showError((body && body.error) || "Something went wrong on the server (HTTP " + response.status + ").",
+        body ? body.hint : "Check that the database is running (see /health), then try again.");
+    }
+  } catch {
+    showError("The server could not be reached.", "Check that the API is running, then try again.");
+  } finally {
+    $("loading").hidden = true;
+    controls.forEach((control) => { control.disabled = false; });
+  }
+}
+
+$("url-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const url = $("url").value.trim();
+  if (!url) {
+    showError("Please enter an Amazon product URL.", "Example: https://www.amazon.com/dp/B0EXAMPLE1");
+    return;
+  }
+  analyze("/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+});
+
+function showFileName() {
+  const file = $("file").files[0];
+  $("file-name").textContent = file ? file.name : "No file chosen";
+}
+$("file").addEventListener("change", showFileName);
+// Browsers may keep the chosen file after a page reload
+showFileName();
+
+$("file-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const file = $("file").files[0];
+  if (!file) {
+    showError("Please choose a saved HTML page.", "Open the product page in your browser and save it with Ctrl+S.");
+    return;
+  }
+  const form = new FormData();
+  form.append("file", file);
+  const url = $("url").value.trim();
+  if (url) form.append("source_url", url);
+  analyze("/api/analyze/html", { method: "POST", body: form });
+});
+</script>
+</body>
+</html>

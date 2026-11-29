@@ -40,6 +40,13 @@ class ParsedReview:
     # Set when the review must not be stored (translated or from another country)
     skip_reason: str | None = None
 
+    @property
+    def is_usable(self) -> bool:
+        """English, with a text and a valid rating."""
+        if self.skip_reason is not None or not self.text:
+            return False
+        return self.rating is not None and 1 <= self.rating <= 5
+
 
 def parse_amazon_url(url: str) -> AmazonUrl:
     """Validate an http(s) URL on an English Amazon marketplace; extract marketplace and ASIN."""

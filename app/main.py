@@ -1,15 +1,22 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.analysis import router as analysis_router
 from app.config import get_model_settings
-from app.crawler import CrawlerBlockedError, CrawlerError, InvalidCrawlInputError
+from app.crawler import (
+    CrawlerBlockedError,
+    CrawlerError,
+    InvalidCrawlInputError,
+    NoReviewsError,
+)
 from app.db import Base, database_is_up, engine
 from app.metrics import setup_metrics
 from app.ml_model import (
@@ -23,6 +30,8 @@ from app.prediction import router as prediction_router
 from app.routes import router
 
 logger = logging.getLogger(__name__)
+
+INDEX_HTML = Path(__file__).parent / "static" / "index.html"
 
 
 @asynccontextmanager
@@ -40,6 +49,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Product Review Classifier", lifespan=lifespan)
 app.include_router(router)
 app.include_router(prediction_router)
+app.include_router(analysis_router)
 setup_metrics(app)
 
 
@@ -55,6 +65,11 @@ def handle_blocked(_: Request, exc: CrawlerBlockedError) -> JSONResponse:
 @app.exception_handler(InvalidCrawlInputError)
 def handle_invalid_input(_: Request, exc: InvalidCrawlInputError) -> JSONResponse:
     return _error(status.HTTP_400_BAD_REQUEST, exc.message, exc.hint)
+
+
+@app.exception_handler(NoReviewsError)
+def handle_no_reviews(_: Request, exc: NoReviewsError) -> JSONResponse:
+    return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, exc.message, exc.hint)
 
 
 @app.exception_handler(ModelUnavailableError)
@@ -76,6 +91,11 @@ def handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResp
     return _error(
         status.HTTP_400_BAD_REQUEST, message, "Check the request body and query parameters."
     )
+
+
+@app.get("/", include_in_schema=False)
+def home() -> FileResponse:
+    return FileResponse(INDEX_HTML)
 
 
 @app.get("/health")

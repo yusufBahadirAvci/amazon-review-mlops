@@ -116,7 +116,7 @@ No tool or language restrictions from the professor; the result is what matters.
 
 ## 8. Next tasks
 - Bahadır: Prometheus (/metrics endpoint, prometheus service in docker-compose) - done in PR feature/prometheus.
-- Bahadır (after Prometheus): demo page. One simple HTML page served by FastAPI from app/: the user pastes an Amazon product URL (or uploads a saved HTML page), the system crawls the reviews, classifies each one with /api/predict, and shows:
+- Bahadır: demo page (GET /) - done in PR feature/demo-page. Still to do: saved product pages and a screen recording as a backup for the presentation. The page: the user pastes an Amazon product URL (or uploads a saved HTML page), the system crawls the reviews, classifies each one with the same function as /api/predict, and shows:
   - the share of positive/neutral/negative,
   - the reviews where the star rating and the predicted sentiment disagree (e.g. 5 stars but negative text),
   - the model version.

@@ -69,6 +69,7 @@ The scheduler runs on the local machine, because a GitHub Actions cron job could
 | `.github/workflows/` | CI/CD workflow |
 | `docker-compose.yml`, `Dockerfile` | Services and API image |
 | `prometheus.yml` | Prometheus configuration |
+| `prometheus-alerts.yml`, `prometheus-alerts.test.yml` | Prometheus alert rules and their promtool tests |
 | `requirements.txt` | All packages with pinned versions |
 | `requirements-api.txt` | Packages for the API image (versions come from `requirements.txt`) |
 
@@ -255,6 +256,24 @@ histogram_quantile(0.95, sum by (le) (rate(http_request_duration_highr_seconds_b
 # CPU usage (1 = one full core)
 rate(process_cpu_seconds_total{job="api"}[5m])
 ```
+
+**Alerts.** Prometheus checks the rules in [`prometheus-alerts.yml`](prometheus-alerts.yml) every 15 seconds and shows them at http://localhost:9090/alerts:
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `ApiDown` | Prometheus cannot scrape the API for 1 minute | critical |
+| `ModelNotLoaded` | the API is up but has had no model for 2 minutes (`/api/predict` answers 503) | warning |
+| `HighErrorRate` | more than 5% of the requests return a 5xx status for 5 minutes (SLO-style threshold) | warning |
+| `HighLatency` | the 95th percentile response time is above 1 second for 5 minutes | warning |
+
+The rules have unit tests in [`prometheus-alerts.test.yml`](prometheus-alerts.test.yml), one case where each alert fires and one where it stays quiet. Run them, and check the configuration, with `promtool` from the Prometheus image:
+
+```bash
+docker run --rm -v "${PWD}:/work" -w /work --entrypoint promtool prom/prometheus:v3.16.0 test rules prometheus-alerts.test.yml
+docker run --rm -v "${PWD}:/work" -w /work --entrypoint promtool prom/prometheus:v3.16.0 check config prometheus.yml
+```
+
+Checked live on 20 Dec 2026: with `docker compose stop api`, `ApiDown` fired after about a minute; after `docker compose start api` it resolved, and `ModelNotLoaded` stayed quiet because the API loaded the production model. The alerts are shown in Prometheus only; sending them to e-mail or chat would need Alertmanager, which we did not add.
 
 ## Data and validation
 

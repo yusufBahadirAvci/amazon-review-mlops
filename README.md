@@ -306,7 +306,9 @@ The script exits with code 0 if every check passes and 1 otherwise, so the retra
 3. **Tuning:** Optuna (TPE sampler, 20 trials by default, `--trials N`) maximizes the validation macro F1. Search space: classifier, `C` (0.01-10, log scale), n-grams (1-2), `min_df` (1-5), `max_features` (20k / 50k / 100k), `sublinear_tf`.
 4. **Final model:** the best settings are retrained on train + validation and scored once on the untouched test set.
 
-**MLflow tracking.** Experiment `sentiment-training`: one parent run `optuna-search`, one nested run per trial. Logged: parameters, `data_md5`, `n_trials`, `train_rows`, `include_crawled`, `crawled_rows`, `best_val_f1_macro`, `test_f1_macro`, `test_accuracy`, `classification_report.txt` and the model with its input signature.
+**Configuration with Hydra.** The hyperparameters (number of trials, Optuna sampler seed, search space and the classifier settings Optuna does not tune) are in [`training/configs/train.yaml`](training/configs/train.yaml), loaded with Hydra's compose API. Any value can be changed for one run with Hydra's override syntax, without editing the file (`python training/train.py search.C.high=5`). `--trials` and `--include-crawled` work as before. The data split (70/15/15, seed 42) stays in the code on purpose: the test set must never change, because the promotion rule compares models on it.
+
+**MLflow tracking.** Experiment `sentiment-training`: one parent run `optuna-search`, one nested run per trial. Logged: parameters, `data_md5`, `n_trials`, `train_rows`, `include_crawled`, `crawled_rows`, `best_val_f1_macro`, `test_f1_macro`, `test_accuracy`, `classification_report.txt`, the config of the run (`config.yaml`) and the model with its input signature.
 
 **Model registry and promotion.** Every run registers a new version of `sentiment-model`. The alias `production` moves to the new version **only if its test macro F1 is strictly higher** than the current production version's, so a weaker model never replaces a better one automatically. The API loads `models:/sentiment-model@production`.
 
@@ -327,6 +329,23 @@ Neutral is the hardest class: 3-star reviews often mix praise and complaints ("g
 python training/train.py                     # 20 Optuna trials
 python training/train.py --trials 3          # quick run
 python training/train.py --include-crawled   # also learn from crawled reviews
+python training/train.py --trials 3 search.C.high=5   # change a config value for one run
+```
+
+**Profiling.** `training/profile_training.py` runs data loading, the split and the Optuna search under `cProfile` and writes the slowest functions (by cumulative and by own time) to `training/reports/profile_<time>.txt`, plus the raw `.prof` file. The trials are logged to a temporary local MLflow store, so it needs no MLflow server and registers no model.
+
+The profile showed that more than half of the search time went into TF-IDF splitting the same reviews into tokens again in every trial (scikit-learn's `_count_vocab` / `_analyze`: 510,000 calls in 20 trials for 25,500 reviews). The search now splits each review once per n-gram setting and reuses the tokens in every trial (`token_cache: true` in the config). The features, and so the model, are exactly the same (checked by a test); the final model is still trained on raw text. Measured with 20 trials on the same laptop:
+
+| | Before (`token_cache=false`) | After (`token_cache=true`) |
+|---|---|---|
+| Optuna search, 20 trials | 80.8 s | 69.1 s (14.5% faster) |
+| TF-IDF token counting (`_count_vocab`, cumulative) | 44.4 s | 23.5 s |
+
+Most of the remaining time is the classifiers themselves (LinearSVC and LogisticRegression, about 10 s each in total).
+
+```bash
+python training/profile_training.py             # 3 trials
+python training/profile_training.py --trials 20 token_cache=false   # the old way, to compare
 ```
 
 ## Drift detection and auto-retrain

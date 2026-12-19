@@ -229,6 +229,26 @@ On pushes to `main`, the image is also pushed to the GitHub Container Registry a
 
 The same hooks and tests run locally with `pre-commit run --all-files`. Run `pre-commit install` once to start them on every commit.
 
+## Load testing
+
+[`tests/locustfile.py`](tests/locustfile.py) is a [Locust](https://locust.io/) load test. Each simulated user sends 1-5 short reviews to `POST /api/predict` (5 of 6 requests) or calls `GET /health` (1 of 6), and waits 0.5-2 seconds between requests. A prediction counts as failed if the status is not 200 or the number of labels does not match the number of texts. It is not collected by pytest and needs the running API.
+
+```bash
+docker compose up -d
+locust -f tests/locustfile.py --host http://localhost:8000 --headless -u 20 -r 5 -t 1m \
+    --csv monitoring/reports/loadtest --html monitoring/reports/loadtest.html
+```
+
+Result on 20 Dec 2026 (API in Docker on a laptop, production model version 3, 20 users for 1 minute):
+
+| Endpoint | Requests | Failures | Median | p95 | p99 | Max |
+|---|---|---|---|---|---|---|
+| `POST /api/predict` | 740 | 0 | 56 ms | 67 ms | 78 ms | 336 ms |
+| `GET /health` | 145 | 0 | 9 ms | 24 ms | 52 ms | 57 ms |
+| **All** | **885** | **0** | 55 ms | 66 ms | 78 ms | 336 ms |
+
+About 15 requests per second with no failures. The slowest request (336 ms) was one of the first; after that the predictions took about 60 ms, far below the 1-second threshold of the `HighLatency` alert. The request rate is set by the users' waiting time, so this test shows the behavior under a realistic load, not the maximum capacity of the API.
+
 ## Monitoring with Prometheus
 
 The API exposes its metrics at `GET /metrics`, and Prometheus collects them every 15 seconds. The state of the connection is shown at http://localhost:9090/targets.

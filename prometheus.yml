@@ -1,5 +1,11 @@
 global:
   scrape_interval: 15s
+  # How often the alert rules are checked (default 1m)
+  evaluation_interval: 15s
+
+# Alert rules, mounted next to this file by docker-compose.yml
+rule_files:
+  - prometheus-alerts.yml
 
 scrape_configs:
   - job_name: api

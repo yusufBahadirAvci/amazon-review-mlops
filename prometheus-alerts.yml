@@ -1,0 +1,47 @@
+# Alert rules for the API, loaded by Prometheus (see rule_files in prometheus.yml).
+# Firing alerts are shown at http://localhost:9090/alerts.
+# Tested with promtool: see prometheus-alerts.test.yml and the README.
+groups:
+  - name: api
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The API is down
+          description: Prometheus could not scrape the API for 1 minute.
+
+      - alert: ModelNotLoaded
+        # The API is up but has no model, so POST /api/predict answers 503
+        expr: absent(sentiment_model_info{job="api"}) and on(job) up{job="api"} == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: The API has no sentiment model loaded
+          description: The API is up but has had no model for 2 minutes. Check MLflow and call POST /api/model/reload.
+
+      - alert: HighErrorRate
+        # SLO-style threshold: at most 5% of the requests may fail with a 5xx status
+        expr: |
+          sum(rate(http_requests_total{job="api", status=~"5.."}[5m]))
+            / sum(rate(http_requests_total{job="api"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5% of the API requests fail
+          description: More than 5% of the API requests returned a 5xx status for 5 minutes.
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_highr_seconds_bucket{job="api"}[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The API is slow
+          description: The 95th percentile of the API response time was above 1 second for 5 minutes.

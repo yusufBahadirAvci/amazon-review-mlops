@@ -20,7 +20,7 @@ No tool or language restrictions from the professor; the result is what matters.
 - Web API: FastAPI.
 - Crawler: requests + BeautifulSoup, live mode + fallback mode parsing a saved HTML page (we do NOT bypass Amazon's bot blocking).
 - Data versioning: DVC with a DagsHub remote.
-- Never run "docker compose down -v" (it deletes the database and MLflow volumes). Use "docker compose up -d <service>" or "docker compose stop".
+- Never run "docker compose down -v" (it deletes the database, MLflow and Prometheus volumes). Use "docker compose up -d <service>" or "docker compose stop".
 
 ## 3. Architecture (5 stages)
 1. SETUP: GitHub repo, Docker Compose, pre-commit, Python skeleton. (done)
@@ -38,10 +38,10 @@ No tool or language restrictions from the professor; the result is what matters.
 | Shared (tell the other person before changing) | requirements.txt, docker-compose.yml, .gitignore, .pre-commit-config.yaml, pyproject.toml, PROJECT_CONTEXT.md, CLAUDE.md, tests/conftest.py |
 
 - tests/: everyone writes and changes only their own test files.
-  - Ceylin: test_data_pipeline.py, test_training.py, test_drift.py, test_retrain_pipeline.py
+  - Ceylin: test_data_pipeline.py, test_training.py, test_drift.py, test_retrain_pipeline.py, test_scheduler.py, test_error_analysis.py
   - Bahadır: all other test files and fixtures
 - requirements.txt: each person adds packages only in their own section; do not reorder or reformat other sections.
-- docker-compose.yml: add new services as new blocks; do not rename the existing volumes (postgres_data, mlflow_data) or the network (mlops-network).
+- docker-compose.yml: add new services as new blocks; do not rename the existing volumes (postgres_data, mlflow_data, prometheus_data) or the network (mlops-network).
 - Together: auto-retrain trigger, end-to-end test, README, report, presentation.
 
 ## 5. Contract between our parts (do not change without telling the other person)
@@ -64,7 +64,7 @@ No tool or language restrictions from the professor; the result is what matters.
 - Shared files: one small PR per change when possible, merged quickly.
 - If a merge conflict happens in PROJECT_CONTEXT.md, keep both people's lines and only remove the conflict markers.
 
-## 7. Current status (last updated: 2026-10-29)
+## 7. Current status (last updated: 2026-12-20)
 
 ### Data (Ceylin)
 - data/download_data.py builds data/raw/amazon_reviews.csv: 30,000 English reviews from 10 product categories (All_Beauty, Amazon_Fashion, Appliances, Baby_Products, Cell_Phones_and_Accessories, Electronics, Home_and_Kitchen, Office_Products, Sports_and_Outdoors, Toys_and_Games), 1,000 per class per category, sampled from the first 100k reviews of each category, RANDOM_SEED=42. Columns: text, rating, label, category, source.
@@ -77,9 +77,11 @@ No tool or language restrictions from the professor; the result is what matters.
 ### Model (Ceylin)
 - training/train.py: 70/15/15 stratified split (seed 42), TF-IDF + LogisticRegression/LinearSVC, 20 Optuna trials (--trials N). Experiment "sentiment-training" with nested trial runs. Logs params, data_md5, metrics and classification_report.txt; registers "sentiment-model".
 - Promotion rule: the "production" alias moves only if the new test_f1_macro is strictly greater than the current production's.
-- - train.py --include-crawled (used by retrain_pipeline.py): crawled reviews are cleaned, labeled by their stars, checked with Great Expectations and added to the train split only; the test split never changes. MLflow params: include_crawled, crawled_rows. If the database is unreachable, training continues with the Hugging Face data only. 4 tests in tests/test_training.py.
+- train.py --include-crawled (used by retrain_pipeline.py): crawled reviews are cleaned, labeled by their stars, checked with Great Expectations and added to the train split only; the test split never changes. MLflow params: include_crawled, crawled_rows. If the database is unreachable, training continues with the Hugging Face data only. 4 tests in tests/test_training.py.
 - Current production: version 3, trained with MLflow 2.22.4. Test macro F1 0.7001, accuracy 0.70. Per class F1: negative 0.69, neutral 0.59 (weakest), positive 0.82.
 - The "Default" MLflow experiment is never used (it has an old artifact location).
+- Done (Ceylin, PR #22): training/error_analysis.py (MLflow experiment "error-analysis"). 89% of the 1,345 test errors involve the neutral class, mostly neutral <-> negative; long reviews are harder (macro F1 0.704 under 100 characters, 0.668 over 600). 4 tests in tests/test_error_analysis.py.
+- Done (Ceylin, PR #23): extended Optuna search with word 3-grams and character n-grams. Best trial (char n-grams) test macro F1 0.6985 < 0.7001, registered as version 9 and not promoted; the simpler word-only search was kept. Next idea (not started): sentence embeddings, which would change the API contract and make the Docker image much bigger.
 
 ### Monitoring (Ceylin)
 - monitoring/drift_report.py (Evidently 0.7.23) compares the training data with current reviews on text_length, word_count, rating and model prediction.
@@ -113,15 +115,9 @@ No tool or language restrictions from the professor; the result is what matters.
   3. Retrain, then move the production alias to the new version once by hand (same data and seed give the same F1, so the promotion rule does not move it).
 
 ### Not started
-- (nothing left here; Prometheus metrics are done in PR feature/prometheus)
+- Sentence embeddings (see Model). Everything else in the 5 stages is done.
 
 ## 8. Next tasks
-- Bahadır: Prometheus (/metrics endpoint, prometheus service in docker-compose) - done in PR feature/prometheus.
-- Bahadır: demo page (GET /) - done in PR feature/demo-page. Still to do: saved product pages and a screen recording as a backup for the presentation. The page: the user pastes an Amazon product URL (or uploads a saved HTML page), the system crawls the reviews, classifies each one with the same function as /api/predict, and shows:
-  - the share of positive/neutral/negative,
-  - the reviews where the star rating and the predicted sentiment disagree (e.g. 5 stars but negative text),
-  - the model version.
-  - Purpose: the live demo in the final presentation. Also prepare saved HTML pages and a screen recording as a backup in case Amazon blocks live crawling.
-- Ceylin: model improvement. Start with error analysis (confusion matrix and misclassified examples), then try quick wins, then sentence embeddings. Compare every attempt in MLflow; the promotion rule decides what goes to production.
-- Together: run an end-to-end test (crawler -> /api/predict -> drift -> retrain -> reload), then README, report and presentation.
-- Together (small PR): update CLAUDE.md with the tests/ rule and the requirements-api.txt note (see section 4).
+- Done: Prometheus (PR #16), demo page (PR #20), CLAUDE.md update (PR #17), error analysis and model quick wins (PRs #22, #23), end-to-end test with screenshots (29 Nov, see README).
+- Bahadır: saved Amazon product pages and a screen recording as a backup for the live demo, in case Amazon blocks live crawling.
+- Together: report and presentation. The demo runs on the presentation laptop, so crawled reviews must be collected on that machine (or saved pages uploaded there).

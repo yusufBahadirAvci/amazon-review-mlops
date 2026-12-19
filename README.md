@@ -135,6 +135,9 @@ The scheduler runs on the local machine, because a GitHub Actions cron job could
 | `POST /api/crawler/url` | Crawl a live Amazon page |
 | `POST /api/crawler/html` | Import a saved Amazon page |
 | `GET /api/reviews` | List stored reviews (filters: `source`, `marketplace`, `limit`) |
+| `GET /` | Demo page: analyze the reviews of one Amazon product page in the browser |
+| `POST /api/analyze` | Crawl a live Amazon page, classify its reviews and compare them with the stars |
+| `POST /api/analyze/html` | Same analysis for an uploaded saved Amazon page |
 
 Errors raised by the app have the form `{"error": "...", "hint": "..."}`. Invalid input returns 400. The examples below show responses from our running system, so the model version can differ on your machine.
 
@@ -147,7 +150,7 @@ curl -X POST http://localhost:8000/api/predict \
 ```
 
 ```json
-{"predictions": ["positive", "negative"], "model_version": "2"}
+{"predictions": ["positive", "negative"], "model_version": "3"}
 ```
 
 **Reload the model.** The API loads the model with the alias `production` at startup. This endpoint loads it again without a restart. If the reload fails, the old model keeps working.
@@ -157,7 +160,7 @@ curl -X POST http://localhost:8000/api/model/reload
 ```
 
 ```json
-{"model_version": "2", "previous_version": "2"}
+{"model_version": "3", "previous_version": "3"}
 ```
 
 **Health.** Returns 503 if the database is down.
@@ -167,7 +170,7 @@ curl http://localhost:8000/health
 ```
 
 ```json
-{"status": "ok", "database": "up", "model": "loaded", "model_version": "2"}
+{"status": "ok", "database": "up", "model": "loaded", "model_version": "3"}
 ```
 
 ## Crawler

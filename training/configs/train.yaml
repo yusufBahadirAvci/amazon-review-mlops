@@ -1,0 +1,40 @@
+# Hyperparameters for training/train.py, loaded with Hydra's compose API.
+#
+# Change a value for one run without editing this file (Hydra override syntax):
+#   python training/train.py --trials 3 search.C.high=5 model.logreg_max_iter=2000
+# The config used by each run is logged to MLflow as config.yaml.
+#
+# Not here on purpose: the data split (70/15/15, seed 42) stays in train.py, because the
+# test set must never change (the promotion rule compares models on the same test set).
+
+# Number of Optuna trials (the --trials option overrides it)
+trials: 20
+
+# Seed of the Optuna TPE sampler, so the same config gives the same search
+sampler_seed: 42
+
+# Split each review into tokens once per n-gram setting and reuse the tokens in every
+# trial. Same features, faster search (found with training/profile_training.py).
+# token_cache=false runs the search the old way, e.g. to compare the speed.
+token_cache: true
+
+# Settings of the classifiers that Optuna does not tune
+model:
+  logreg_max_iter: 1000
+  linearsvc_max_iter: 5000
+
+# Search space of the Optuna trials
+search:
+  classifier: [logreg, linearsvc]
+  C:
+    low: 0.01
+    high: 10.0
+    log: true
+  ngram_max:
+    low: 1
+    high: 2
+  min_df:
+    low: 1
+    high: 5
+  max_features: [20000, 50000, 100000]
+  sublinear_tf: [true, false]

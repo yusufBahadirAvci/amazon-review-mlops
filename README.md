@@ -202,6 +202,8 @@ The crawler reads the reviews on one Amazon page and stores them in the PostgreS
 
 Reviews without text or a valid rating are skipped, and so are duplicates. One run processes at most 100 reviews. Reviewer names are not stored.
 
+Duplicates are found with a hash of the product ID and the review text. So always upload a saved page together with its product URL (`source_url`, or the URL field on the demo page): without it the product ID is empty, and if the same page is uploaded again later with the URL, its reviews are stored a second time.
+
 ## Docker
 
 | Service | Image | Port | Data volume |
@@ -474,6 +476,17 @@ End-to-end test on 29 Nov 2026, with all services running locally (`docker compo
 
 ![ci](docs/screenshots/12-ci-green.png)
 
+### End-to-end test on the presentation laptop (20 Dec 2026)
+
+We ran the whole loop again on the laptop used for the presentation, this time with real crawled reviews:
+
+1. **Crawling:** the live request to amazon.ca was blocked with a captcha, and the API answered with the hint to upload the saved page. With the saved-page mode we added 4 product pages, so the `reviews` table has 61 reviews.
+2. **API:** `/api/predict`, input validation (400), `/api/model/reload` and the Prometheus counters all worked.
+3. **Drift** (`drift_report.py --source db`): 5,000 training reviews against the 61 crawled ones. `text_length` (0.77) and `word_count` (0.70) were above the 0.1 threshold, so drift was detected. 74% of the crawled reviews were predicted positive.
+4. **Auto-retrain** (`scheduler.py --once --source db --trials 3`): drift, then validation, then training with the 61 crawled reviews added to the train split (25,561 rows). Version 11 (test macro F1 0.6765) was registered but not promoted, production stayed at version 3 and the API was not reloaded. The run took 92.8 s and was written to the scheduler history.
+
+Two saved pages were first uploaded with a wrong or empty URL. We corrected the product information of those 15 reviews and removed 11 duplicates (see the duplicate note in the Crawler section).
+
 ## Results
 
 Results of the current production model on the test set (15% of the 30,000 reviews):
@@ -489,8 +502,9 @@ Results of the current production model on the test set (15% of the 30,000 revie
 
 - **Balanced training data:** the training data has the same number of reviews per class, but real reviews are mostly positive (about 66%). The results above may therefore differ on real reviews.
 - **Neutral is the hardest class:** it has the lowest F1 (0.59).
-- **Few crawled reviews so far:** when retraining, crawled reviews are added to the train split, but the crawler has collected only a few, so they barely change the model yet.
-- **Live crawling can be blocked:** in this case, only the HTML file mode works.
+- **Few crawled reviews so far:** when retraining, crawled reviews are added to the train split, but there are only 61 of them next to about 25,500 training rows, so they barely change the model yet.
+- **Live crawling can be blocked:** in this case, only the HTML file mode works. On the presentation laptop the live request was blocked, so the demo uses saved pages.
+- **Duplicate check depends on the product URL:** a saved page uploaded without its URL gets no product ID, and uploading it again with the URL stores the same reviews twice. The product URL is inside the saved page, so the crawler could read it from there.
 
 ## Team and workflow
 

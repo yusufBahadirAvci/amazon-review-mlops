@@ -38,7 +38,7 @@ No tool or language restrictions from the professor; the result is what matters.
 | Shared (tell the other person before changing) | requirements.txt, docker-compose.yml, .gitignore, .pre-commit-config.yaml, pyproject.toml, PROJECT_CONTEXT.md, CLAUDE.md, tests/conftest.py |
 
 - tests/: everyone writes and changes only their own test files.
-  - Ceylin: test_data_pipeline.py, test_training.py, test_drift.py, test_retrain_pipeline.py, test_scheduler.py, test_error_analysis.py
+  - Ceylin: test_data_pipeline.py, test_training.py, test_drift.py, test_retrain_pipeline.py, test_scheduler.py, test_error_analysis.py, locustfile.py (load test)
   - Bahadır: all other test files and fixtures
 - requirements.txt: each person adds packages only in their own section; do not reorder or reformat other sections.
 - docker-compose.yml: add new services as new blocks; do not rename the existing volumes (postgres_data, mlflow_data, prometheus_data) or the network (mlops-network).

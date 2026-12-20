@@ -34,7 +34,7 @@ Never run `docker compose down -v` (it deletes the database, MLflow and Promethe
 
 ## 7. Tests
 Tests must not need a running MLflow, Postgres or internet connection. Mock the model.
-- Everyone writes and changes only their own test files in `tests/` (Ceylin: `test_data_pipeline.py`, `test_training.py`, `test_drift.py`, `test_retrain_pipeline.py`, `test_scheduler.py`, `test_error_analysis.py`). `tests/conftest.py` is a shared file.
+- Everyone writes and changes only their own test files in `tests/` (Ceylin: `test_data_pipeline.py`, `test_training.py`, `test_drift.py`, `test_retrain_pipeline.py`, `test_scheduler.py`, `test_error_analysis.py`, `locustfile.py`). `tests/conftest.py` is a shared file.
 - On Ceylin's Windows, Smart App Control blocks some pre-commit-hooks executables (WinError 4551). Do not disable it. Skip only those hooks with `SKIP=...`; CI runs all pre-commit hooks anyway.
 
 ## 8. Data and MLflow

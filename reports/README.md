@@ -293,7 +293,7 @@ There were no failures and around 15 requests per second. After the first few re
 
 Yes. Prometheus collects metrics from `/metrics` every 15 seconds: number of requests, response times, CPU and memory, predictions per label and the loaded model version. We also have 4 alert rules: `ApiDown`, `ModelNotLoaded`, `HighErrorRate` (more than 5% of requests fail for 5 minutes) and `HighLatency` (95% of requests slower than 1 second). We tested them with promtool and also live, when we stopped the API `ApiDown` fired after about a minute.
 
-For data drift we use Evidently. Every day the scheduler compares the crawled reviews with the training data. If there is drift the data is validated and a new model is trained, and it only goes to production if its F1 is higher.
+For data drift we use Evidently. Every day the scheduler compares the crawled reviews with the training data. If there is drift the data is validated and a new model is trained, and it only goes to production if its F1 is higher. We tested this on the presentation laptop with 61 real crawled reviews. Drift was found (text length 0.77, word count 0.70), a new model (version 11) was trained with the crawled reviews but its F1 was lower, so version 3 stayed in production.
 
 Without monitoring the model could slowly get worse and we wouldnt notice, and we also wouldnt know when the API is down.
 
@@ -383,6 +383,8 @@ Drift was always detected: our training data is balanced but real reviews are ab
 The neutral class: neutral has the lowest F1 (0.59). 89% of the errors involve neutral, because many 3 star reviews actually sound positive or negative. We tried character n-grams but it didnt help.
 
 Scheduling: a GitHub Actions cron job couldnt reach our local services, so the scheduler runs on our own computer.
+
+Duplicate reviews: the duplicate check uses the product ID and the text. When we uploaded a saved page without its URL and then again with the URL, the same reviews were saved twice. We removed the duplicates and now we always upload saved pages with their URL.
 
 ### Question 21: Contributions and AI tool usage
 

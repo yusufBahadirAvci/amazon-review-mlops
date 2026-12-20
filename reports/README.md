@@ -40,14 +40,14 @@ for quick reference while filling out the report.
 >
 > _Recommended length: 0-200 words._
 
-- **MLflow** (instead of W&B): experiment tracking and the Model Registry. Every training run is logged, every model is registered as a version of `sentiment-model`, and the API loads the version with the alias `production`.
-- **scikit-learn** (instead of PyTorch): the model is a TF-IDF + linear classifier pipeline. It is small, trains on a laptop CPU in about a minute and keeps the preprocessing inside the model.
-- **Great Expectations**: 10 checks on the training data before every training run.
-- **Docker Compose**: runs PostgreSQL, the MLflow server, the API and Prometheus together.
-- **DagsHub**: remote storage for DVC (the course used Google Drive).
-- **PostgreSQL and SQLAlchemy**: store the reviews collected by the crawler.
-- **BeautifulSoup** (with requests): parses the Amazon review pages in the crawler.
-- **prometheus-fastapi-instrumentator**: request count and latency metrics for FastAPI with one call.
+We used some tools that were not in the course:
+
+- MLflow instead of W&B, for tracking experiments and for the model registry. The API loads the model with the "production" alias from there.
+- scikit-learn instead of PyTorch. Our model is TF-IDF + a linear classifier so it trains fast on a normal laptop.
+- Great Expectations to check the data before training.
+- Docker Compose to run all our services together.
+- DagsHub as our DVC remote (the course used Google Drive).
+- PostgreSQL and SQLAlchemy to save the reviews from the crawler, and BeautifulSoup to read the Amazon pages.
 
 ## Version control and repository setup
 
@@ -58,17 +58,19 @@ for quick reference while filling out the report.
 >
 > _Recommended length: 100-200 words._
 
-All packages are pinned to exact versions in `requirements.txt` (Python 3.12). The file has one section per person, and each of us adds packages only to our own section, which avoids merge conflicts. The API image installs only `requirements-api.txt`, a list without versions that is always installed with `-c requirements.txt`, so the API and training use exactly the same versions. This matters for the model: `numpy`, `scipy` and `cloudpickle` are pinned to the versions the production model was trained with, because a pickled scikit-learn model should be loaded with the same versions it was saved with. MLflow is pinned to the server version (2.22.4) and pandas to 2.2.3, because MLflow 2.x does not support pandas 3. We used pip and a virtual environment instead of uv.
+All packages are pinned in `requirements.txt`. We use Python 3.12 with a normal venv (we didnt use uv). Every person has their own section in the file so we dont get merge conflicts.
 
-A new team member runs:
+The API image only installs `requirements-api.txt` but always with `-c requirements.txt`, so training and the API use the same versions. This was important for us because numpy, scipy and cloudpickle have to be the same versions the model was trained with. We also pinned mlflow to the server version (2.22.4) and pandas to 2.2.3 because MLflow 2 doesnt work with pandas 3.
+
+A new team member can do this:
 
 ```bash
 git clone https://github.com/yusufBahadirAvci/amazon-review-mlops.git
 cd amazon-review-mlops
 python -m venv .venv && source .venv/Scripts/activate
 pip install -r requirements.txt
-cp .env.example .env          # fill in the database name, user and password
-dvc pull                      # needs DagsHub access; or: python data/download_data.py
+cp .env.example .env          # write your own database name, user and password
+dvc pull                      # needs DagsHub access, or: python data/download_data.py
 docker compose up -d --build
 ```
 
@@ -78,16 +80,15 @@ docker compose up -d --build
 >
 > _Recommended length: 100-200 words._
 
-We did not use a cookiecutter template. The project started in Java/Spring Boot, and when we moved to Python we created the structure by hand, with one folder per stage of the pipeline and a clear owner for each folder:
+We didnt use a cookiecutter template. Our project first started in Java/Spring Boot and when we moved to Python we made the folders ourselves. There is one folder for each part of the pipeline and every folder has an owner:
 
-- `app/` (Yusuf): FastAPI application, model loading, metrics, database models; `app/crawler/` for the crawler.
-- `data/` (Ceylin): dataset download, Great Expectations validation, the DVC file in `data/raw/`.
-- `training/` (Ceylin): training with Optuna and MLflow, the Hydra config in `training/configs/`, error analysis and profiling.
-- `monitoring/` (Ceylin): Evidently drift report, auto-retrain pipeline and scheduler.
-- `tests/`: tests for all parts; each person writes their own test files.
-- Root: `Dockerfile`, `docker-compose.yml`, `prometheus.yml` and the alert rules, `requirements*.txt`, `pyproject.toml` (ruff and pytest settings), `.pre-commit-config.yaml`, `.github/workflows/`.
+- `app/` (Yusuf): the FastAPI app and the crawler
+- `data/` (Ceylin): downloading and validating the data
+- `training/` (Ceylin): training, the Hydra config, error analysis and profiling
+- `monitoring/` (Ceylin): drift report, retrain pipeline and scheduler
+- `tests/`: the tests, everyone writes their own test files
 
-We also added `PROJECT_CONTEXT.md` (decisions, the contract between our parts and the current status) and `CLAUDE.md` (rules for the AI coding assistant). Compared with the cookiecutter template we have no `notebooks/` or `models/` folder: we work in scripts, and models are stored in MLflow.
+We also added `PROJECT_CONTEXT.md` where we wrote our decisions and how our parts connect, and `CLAUDE.md` with rules for the AI assistant. We dont have `notebooks/` or `models/` folders because we only use scripts and the models are saved in MLflow.
 
 ### Question 5: Branching and collaboration
 
@@ -95,9 +96,9 @@ We also added `PROJECT_CONTEXT.md` (decisions, the contract between our parts an
 >
 > _Recommended length: 100-200 words._
 
-Yes. Nobody pushed to `main` directly. Every task got its own short-lived branch from an up-to-date `main` (`feature/...`, `fix/...`, `docs/...`, `chore/...`), and every change reached `main` through a pull request: 26 pull requests (#1-#26) from October to December 2026. Before opening a PR we merged `main` into the branch (no rebase), ran the tests, and the other person reviewed it. PRs were merged with "Create a merge commit", and a merged branch was not used again. We did not use separate `dev` and `release` branches; with two people and short branches, `main` protected by CI was enough.
+Yes. Nobody pushed to `main` directly. For every task we opened a new branch from main (like `feature/...`, `fix/...`, `docs/...`) and merged it with a pull request after the other person reviewed it. In total we had 26 pull requests from October to December. Before opening a PR we merged main into the branch and ran the tests. We didnt use dev or release branches, for two people short feature branches were enough.
 
-We divided the work by pipeline stage. Ceylin: data, validation, training, MLflow, drift detection, auto-retrain and scheduler. Yusuf: API, crawler, database models, Docker, CI/CD and Prometheus metrics. Each person changed only their own folders; shared files (`requirements.txt`, `docker-compose.yml`, `PROJECT_CONTEXT.md`) were announced before a change. The interface between our parts (label rule, model name and alias, model input and output, the `reviews` table) was written down in `PROJECT_CONTEXT.md` first, so both of us could work in parallel.
+We split the work by the parts of the pipeline. Ceylin did the data, training, MLflow, drift and retraining. Yusuf did the API, crawler, Docker, CI/CD and the Prometheus metrics. At the start we wrote down in `PROJECT_CONTEXT.md` how our parts connect (label rule, model name, model input and output) so we could both work at the same time.
 
 ### Question 6: Continuous integration
 
@@ -106,16 +107,17 @@ We divided the work by pipeline stage. Ceylin: data, validation, training, MLflo
 >
 > _Recommended length: 200-300 words._
 
-CI runs on GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) on every pull request and on every push to `main`. It has two jobs:
+We use GitHub Actions ([ci.yml](../.github/workflows/ci.yml)). It runs on every pull request and every push to main and it has two jobs.
 
-1. **test**: installs `requirements.txt` (with the pip cache), then runs `ruff check` (linting), `ruff format --check` (formatting), all pre-commit hooks (trailing whitespace, end of file, mixed line endings, YAML and XML syntax, merge conflict markers, large files) and `pytest`. There are 176 tests. They need no running MLflow, PostgreSQL or internet connection: the model, the database (in-memory SQLite) and Amazon pages (saved HTML fixtures) are replaced by fakes.
-2. **docker**: runs only if the test job passed, and builds the API image with the GitHub Actions build cache. On a push to `main` it also pushes the image to the GitHub Container Registry as `ghcr.io/yusufbahadiravci/amazon-review-mlops`, tagged `latest` and with the commit SHA.
+The first job is `test`. It installs `requirements.txt` and then runs `ruff check`, `ruff format --check`, all the pre-commit hooks and `pytest`. We have 176 tests and they dont need MLflow, PostgreSQL or internet, because we replace the model, the database and the Amazon pages with fakes (a fake model, SQLite in memory and saved HTML pages).
 
-CI runs on one OS (Ubuntu) and one Python version (3.12). That is the same environment as the API image (`python:3.12-slim`), so a green CI run tests the code in the environment it actually runs in; we did not need a matrix because the project only runs in that image and in our Python 3.12 virtual environments.
+The second job is `docker`. It only runs if the tests pass and it builds the API image. When something is merged into main it also pushes the image to ghcr.io with the tags `latest` and the commit SHA.
 
-Locally, the same checks run before every commit through pre-commit (ruff, ruff format, the file checks and pytest), so problems are usually caught before a push. The Prometheus alert rules have their own unit tests, run with `promtool` from the Prometheus image.
+We only test on Ubuntu with Python 3.12. We think this is enough because our API image is also Linux with Python 3.12, so CI tests the same environment the app runs in.
 
-Example run (merge of PR #25, both jobs green): https://github.com/yusufBahadirAvci/amazon-review-mlops/actions/runs/50551448847
+On our own computers pre-commit runs the same checks before every commit (ruff, formatting, some file checks and pytest), so most problems are found before we push. The Prometheus alert rules are tested separately with promtool.
+
+Example run (merge of PR #25): https://github.com/yusufBahadirAvci/amazon-review-mlops/actions/runs/50551448847
 
 ![CI on a pull request: tests and Docker build pass](figures/ci-green.png)
 
@@ -128,17 +130,15 @@ Example run (merge of PR #25, both jobs green): https://github.com/yusufBahadirA
 >
 > _Recommended length: 100-200 words._
 
-Docker runs the whole system. `docker-compose.yml` starts four services on one network: `postgres-db` (PostgreSQL 15, crawled reviews), `mlflow-server` (MLflow 2.22.4 tracking server and Model Registry), `api` (our FastAPI image) and `prometheus` (metrics and alerts). Data is kept in named volumes, so it survives restarts.
+We run the whole system with Docker Compose. It starts 4 services: `postgres-db` for the crawled reviews, `mlflow-server` for tracking and the model registry, `api` (our FastAPI app) and `prometheus`. The data is kept in volumes so nothing gets lost when we restart.
 
-The API image ([Dockerfile](https://github.com/yusufBahadirAvci/amazon-review-mlops/blob/main/Dockerfile)) is a multi-stage build on `python:3.12-slim`: the first stage installs `requirements-api.txt` into a virtual environment, the second copies only that environment and `app/`, and runs uvicorn as a non-root user. The image has no training, data or test packages. CI builds it on every PR and pushes it to ghcr.io on `main`.
+Our [Dockerfile](https://github.com/yusufBahadirAvci/amazon-review-mlops/blob/main/Dockerfile) has two stages. The first stage installs the API packages into a venv. The second stage only copies this venv and the `app/` folder and runs uvicorn as a non-root user, so there are no training or test packages in the image.
 
 ```bash
-cp .env.example .env              # database settings
-docker compose up -d --build      # API at http://localhost:8000, MLflow :5000, Prometheus :9090
-docker compose stop api           # stop one service (we never use "down -v", it deletes the volumes)
+cp .env.example .env
+docker compose up -d --build      # API on localhost:8000, MLflow on :5000, Prometheus on :9090
+docker compose stop api           # we never use "down -v" because it deletes the volumes
 ```
-
-Docker is also used to run `promtool` for the alert rule tests, so nobody has to install Prometheus locally.
 
 ### Question 8: Reproducibility
 
@@ -147,13 +147,13 @@ Docker is also used to run `promtool` for the alert rule tests, so nobody has to
 >
 > _Recommended length: 100-200 words._
 
-- **Data:** the training CSV is versioned with DVC. Every training run logs its DVC md5 to MLflow as `data_md5`, so each model can be traced to the exact data. `data/download_data.py` rebuilds the same file (same md5) from Hugging Face with a fixed seed.
-- **Config:** the hyperparameters (number of trials, Optuna sampler seed, search space, classifier settings) are in `training/configs/train.yaml`, loaded with Hydra. Values can be overridden for one run (`python training/train.py search.C.high=5`), and the config of every run is logged to MLflow as `config.yaml`.
-- **Seeds:** the train/validation/test split uses seed 42 and is kept in the code on purpose, so the test set never changes and models are compared on the same data. The Optuna TPE sampler also uses seed 42.
-- **Logged values:** MLflow logs the best parameters, every trial as a nested run, the number of trials, the number of training rows, whether crawled reviews were used, the metrics and the classification report.
-- **Versions:** all packages are pinned; the API image uses the same versions as training.
+- The training data is versioned with DVC and every training run saves the DVC md5 in MLflow, so we know which data was used for each model.
+- The hyperparameters are in `training/configs/train.yaml` and loaded with Hydra. Every run saves its config in MLflow as `config.yaml`. You can change a value for one run, for example `python training/train.py search.C.high=5`.
+- The data split uses seed 42 and we kept it in the code on purpose, so the test set is always the same. Optuna also uses seed 42.
+- MLflow saves all parameters, every Optuna trial, the metrics and the classification report.
+- All package versions are pinned.
 
-As a check, a 3-trial run in December gave exactly the same test macro F1 (0.6795) as the 3-trial run in October.
+To check it we ran 3 trials again in December and got the same test F1 as in October (0.6795).
 
 ## The Cloud (Module 6)
 
@@ -164,15 +164,9 @@ As a check, a 3-trial run in December gave exactly the same test macro F1 (0.679
 >
 > _Recommended length: 100-200 words._
 
-No. Everything runs locally with Docker Compose. We chose this because the full system (database, MLflow, API, Prometheus) fits on one laptop, the model trains on a CPU in about a minute, and we wanted to spend the time on the MLOps parts we could finish and test properly, instead of on billing and credit setup.
+No, we didnt. Everything runs locally with Docker Compose. Our model is small and trains on a laptop CPU in about a minute, so we decided to spend our time on the other MLOps parts instead of setting up billing and credits.
 
-With Google Cloud we would have used:
-
-- **Cloud Storage** as the DVC remote (instead of DagsHub) and as the MLflow artifact store.
-- **Artifact Registry** for the API image (instead of ghcr.io), built by **Cloud Build**.
-- **Cloud Run** to deploy the API, and **Cloud SQL** for the PostgreSQL `reviews` table.
-- **Cloud Scheduler** with a Cloud Run job for the daily auto-retrain. Today the scheduler runs on the same machine as the services, because a scheduled GitHub Actions job could not reach our local MLflow and PostgreSQL; in the cloud this restriction disappears.
-- **Cloud Monitoring** for the alerts, with a notification channel.
+If we used Google Cloud we would use Cloud Storage for the DVC data and the MLflow artifacts, Artifact Registry and Cloud Build for the Docker image, Cloud Run for the API, Cloud SQL for PostgreSQL and Cloud Scheduler for the daily retraining. Right now the scheduler runs on our own computer because a GitHub Actions cron job cant reach our local MLflow and database. In the cloud this problem would go away.
 
 ### Question 10: Cloud services used
 
@@ -181,14 +175,13 @@ With Google Cloud we would have used:
 >
 > _Recommended length: 100-200 words._
 
-We did not use Google Cloud services. We used these hosted services for the same jobs:
+We didnt use Google Cloud services. But we used some other hosted services that do similar jobs:
 
-- **GitHub Actions** (in place of Cloud Build): runs linting, formatting, the pre-commit hooks and the tests on every pull request, and builds the Docker image.
-- **GitHub Container Registry, ghcr.io** (in place of Artifact Registry): stores the API image, pushed by CI on every merge to `main` and tagged `latest` and with the commit SHA.
-- **DagsHub** (in place of Cloud Storage): remote storage for the DVC-versioned training data (`dvc push` / `dvc pull`). The DagsHub credentials are stored only in the local, uncommitted DVC config (`.dvc/config.local`). Without access, the same file (same md5) can be rebuilt from Hugging Face with `python data/download_data.py`.
-- **GitHub**: code, pull requests and reviews.
+- GitHub Actions instead of Cloud Build: runs the tests and builds the Docker image.
+- GitHub Container Registry (ghcr.io) instead of Artifact Registry: stores the API image. CI pushes a new image after every merge to main.
+- DagsHub instead of Cloud Storage: stores our training data for DVC. The login details are only in the local DVC config (`.dvc/config.local`) which is not committed. If someone doesnt have access they can make the same file with `python data/download_data.py`.
 
-Training, the MLflow server, the database, the API and Prometheus run in Docker on our own machines.
+Training, MLflow, the database, the API and Prometheus all run in Docker on our own computers.
 
 ### Question 11: Training in the cloud
 
@@ -196,22 +189,22 @@ Training, the MLflow server, the database, the API and Prometheus run in Docker 
 >
 > _Recommended length: 100-200 words._
 
-No, the model is trained locally. The model is a scikit-learn pipeline (TF-IDF and LinearSVC or LogisticRegression) on 30,000 reviews. The full Optuna search with 20 trials takes about 70 seconds on a laptop CPU (measured with our profiling script), and no GPU is needed, so cloud training would not have made it faster.
+No, we trained locally. The model is TF-IDF with LinearSVC or LogisticRegression on 30,000 reviews. The whole Optuna search with 20 trials takes around 70 seconds on a laptop CPU and doesnt need a GPU, so the cloud wouldnt make it much faster.
 
-Training is also connected to services that run locally: it logs to our MLflow server and, when it retrains, reads the crawled reviews from our PostgreSQL database. Moving training to the cloud would have meant moving MLflow and the database too (see Question 9). The training is ready for that step: it reads the MLflow address from the `MLFLOW_TRACKING_URI` environment variable, the data comes from DVC, and all settings are in the Hydra config, so the same command would run on a cloud VM or in a container job.
+Training also uses our local MLflow server and the PostgreSQL database (for the crawled reviews), so we would have to move those to the cloud too. But the training code is ready for it. The MLflow address comes from the `MLFLOW_TRACKING_URI` environment variable, the data comes from DVC and the settings are in the Hydra config, so the same command would work on a cloud machine.
 
 ### Question 12: Cloud screenshots
 
 > Include 1-2 screenshots showing your cloud resources (storage bucket, artifact registry, build
 > history, or equivalent).
 
-We did not use Google Cloud; these are the equivalent hosted resources we used.
+We didnt use Google Cloud, so here are the services we used instead.
 
-The API image in the GitHub Container Registry (equivalent of Artifact Registry):
+Our API image in ghcr.io (similar to Artifact Registry):
 
 ![API image in the GitHub Container Registry](figures/ghcr-image.png)
 
-The DVC-versioned training data in the DagsHub remote (equivalent of a Cloud Storage bucket). DagsHub is only the DVC storage and the code is on GitHub, so the data does not show up as files on the DagsHub page; `dvc status --cloud` compares the local data with the remote and confirms that they are the same:
+Our training data in DagsHub (similar to a Cloud Storage bucket). DagsHub is only our DVC storage and the code is on GitHub, so the data isnt shown as files on the DagsHub page. `dvc status --cloud` shows that the data on our computer and in DagsHub is the same:
 
 ![DVC: the training data in the DagsHub remote is in sync](figures/dagshub-data.png)
 
@@ -224,11 +217,11 @@ The DVC-versioned training data in the DagsHub remote (equivalent of a Cloud Sto
 >
 > _Recommended length: 100-200 words._
 
-**Profiling.** We ran the Optuna search under `cProfile` with `training/profile_training.py`, which writes the slowest functions by cumulative and by own time. More than half of the time went into scikit-learn's TF-IDF tokenizer (`_count_vocab` / `_analyze`): 510,000 calls in 20 trials, because every trial split the same 25,500 reviews into tokens again. We now split each review once per n-gram setting and reuse the tokens in every trial. A test checks that the vocabulary, the TF-IDF values and the predictions stay exactly the same, and the final model is still trained on raw text. Measured with 20 trials: the search went from 80.8 s to 69.1 s (14.5% faster), and the tokenizer time from 44.4 s to 23.5 s. The old way can still be run with `token_cache=false` for comparison.
+Profiling: We ran the Optuna search with cProfile (`training/profile_training.py`). More than half of the time was in the TF-IDF tokenizer of scikit-learn. The reason was that every trial split the same 25,500 reviews into tokens again (510,000 calls in 20 trials). We changed it so every review is tokenized only once for each n-gram setting and all trials reuse the tokens. A test checks that the features and predictions are exactly the same as before. With 20 trials the search went from 80.8 s to 69.1 s, about 14.5% faster.
 
-**Logging.** Training uses the `logging` module and logs every trial's validation F1, the best settings, the test report and whether the new version became `production`. Everything is also logged to MLflow.
+Logging: `train.py` uses the logging module and logs the F1 of each trial, the best settings and the test results.
 
-**Bug.** Great Expectations caught a review whose text was literally "n/a", which pandas reads as a missing value. We now always read the CSV with `keep_default_na=False`.
+Bug: Great Expectations found a review with the text "n/a", pandas read it as an empty value. Now we always read the CSV with `keep_default_na=False`.
 
 ## Deployment and testing (Module 7)
 
@@ -238,19 +231,18 @@ The DVC-versioned training data in the DagsHub remote (equivalent of a Cloud Sto
 >
 > _Recommended length: 100-200 words._
 
-Yes, with FastAPI. At startup the API loads the model with the alias `production` from the MLflow Model Registry (`models:/sentiment-model@production`). If MLflow is not reachable the API still starts, and the prediction endpoint returns 503 until a model is loaded.
+Yes, we used FastAPI. When the API starts it loads the model with the alias production from the MLflow model registry. If MLflow is down the API still starts but `/api/predict` returns 503 until a model is loaded.
 
-| Endpoint | Purpose |
+| Endpoint | What it does |
 |---|---|
-| `POST /api/predict` | Classify 1-100 review texts (each at most 5,000 characters) as negative, neutral or positive |
-| `POST /api/model/reload` | Load the current production model without a restart; a failed reload keeps the old model. Called by the auto-retrain pipeline. |
-| `GET /health` | State of the database and the model, with the loaded model version |
+| `POST /api/predict` | classifies 1-100 reviews as negative, neutral or positive |
+| `POST /api/model/reload` | loads the new production model without a restart |
+| `GET /health` | status of the database and the model |
 | `GET /metrics` | Prometheus metrics |
-| `POST /api/crawler/url`, `POST /api/crawler/html` | Crawl a live Amazon page or import a saved one; reviews go to PostgreSQL |
-| `GET /api/reviews` | List stored reviews |
-| `GET /`, `POST /api/analyze`, `POST /api/analyze/html` | Demo page: classify all reviews of one product page and show where stars and predicted sentiment disagree |
+| `POST /api/crawler/url`, `/api/crawler/html` | crawls a live or a saved Amazon page |
+| `GET /` | demo page |
 
-Input is validated with Pydantic, and errors have the form `{"error": "...", "hint": "..."}`. The preprocessing is inside the model, so the API sends raw text. FastAPI also generates the API documentation at `/docs`.
+The inputs are checked with Pydantic and FastAPI also makes a docs page at `/docs` automatically.
 
 ### Question 15: Deployment
 
@@ -258,21 +250,18 @@ Input is validated with Pydantic, and errors have the form `{"error": "...", "hi
 >
 > _Recommended length: 100-200 words._
 
-We deployed it locally with Docker Compose, together with PostgreSQL, MLflow and Prometheus (`docker compose up -d --build`). The image is built and pushed to ghcr.io by CI on every merge to `main`, so it is ready for a cloud service, but we did not deploy it to the cloud (see Question 9).
+We deployed it locally with Docker Compose, together with PostgreSQL, MLflow and Prometheus. CI builds the image and pushes it to ghcr.io after every merge, so it could be deployed to a cloud service, but we didnt do that.
 
-The API is invoked over HTTP:
+You can call it with curl:
 
 ```bash
 curl -X POST http://localhost:8000/api/predict \
   -H "Content-Type: application/json" \
   -d '{"texts": ["I love it, great quality.", "It broke after two days."]}'
 # {"predictions": ["positive", "negative"], "model_version": "3"}
-
-curl http://localhost:8000/health
-# {"status": "ok", "database": "up", "model": "loaded", "model_version": "3"}
 ```
 
-It can also be used in the browser: the demo page at http://localhost:8000 takes an Amazon product URL (or a saved product page), and the interactive documentation is at http://localhost:8000/docs. When the auto-retrain pipeline promotes a new model, it calls `POST /api/model/reload`, so the API switches models without a restart.
+There is also a demo page at http://localhost:8000 where you paste an Amazon product link and see the results. When the retrain pipeline makes a new production model it calls `/api/model/reload`, so the API changes the model without restarting.
 
 ### Question 16: Testing
 
@@ -280,20 +269,18 @@ It can also be used in the browser: the demo page at http://localhost:8000 takes
 >
 > _Recommended length: 100-200 words._
 
-Both. **Functional tests** use pytest and FastAPI's `TestClient`. The project has 176 tests in total, and all of them pass locally and in CI.
+Yes, we did both.
 
-The API tests (`test_api.py`, `test_predict.py`, `test_analyze.py`, `test_health.py`, `test_metrics.py`) cover: valid predictions and the response format; input validation (empty list, more than 100 texts, blank or too long texts return 400); 503 when no model is loaded; model reload, including a failed reload that keeps the old model; the health endpoint with the database up and down; the Prometheus metrics (prediction counter per label, model version); and the demo analysis. The crawler tests run on saved Amazon pages, including a captcha page. The model is replaced by a fake that behaves like the MLflow model and the database by an in-memory SQLite, so the tests need no services and take about 13 seconds.
+Functional tests: we use pytest with FastAPI's TestClient. We have 176 tests and all of them pass. The API tests check normal predictions, wrong inputs (empty list, more than 100 texts, empty or too long texts give 400), 503 when there is no model, model reload (also when it fails), the health endpoint and the Prometheus metrics. The model and the database are fakes so all tests run in about 13 seconds.
 
-The other parts have their own tests: training (including a test that the profiling speed-up does not change the features), drift detection, the auto-retrain pipeline and the scheduler. The Prometheus alert rules are tested with `promtool`.
+Load test: we used Locust (`tests/locustfile.py`) with 20 users for 1 minute. Each user sends 1-5 reviews to `/api/predict` or calls `/health`.
 
-**Load test** with Locust (`tests/locustfile.py`): 20 simulated users for 1 minute against the API in Docker. Each user sends 1-5 reviews to `/api/predict` (5 of 6 requests) or calls `/health`, with 0.5-2 seconds between requests; a prediction fails if the status is not 200 or the number of labels is wrong.
+| Endpoint | Requests | Failures | Median | p95 |
+|---|---|---|---|---|
+| `POST /api/predict` | 740 | 0 | 56 ms | 67 ms |
+| `GET /health` | 145 | 0 | 9 ms | 24 ms |
 
-| Endpoint | Requests | Failures | Median | p95 | p99 | Max |
-|---|---|---|---|---|---|---|
-| `POST /api/predict` | 740 | 0 | 56 ms | 67 ms | 78 ms | 336 ms |
-| `GET /health` | 145 | 0 | 9 ms | 24 ms | 52 ms | 57 ms |
-
-About 15 requests per second with no failures; after the first requests, predictions took about 60 ms, far below the 1-second `HighLatency` alert threshold. The rate is limited by the users' waiting time, so this shows a realistic load, not the maximum capacity.
+There were no failures and around 15 requests per second. After the first few requests the predictions took about 60 ms, much lower than the 1 second limit of our HighLatency alert.
 
 ## Monitoring (Module 8)
 
@@ -304,13 +291,11 @@ About 15 requests per second with no failures; after the first requests, predict
 >
 > _Recommended length: 100-200 words._
 
-Yes, on two levels.
+Yes. Prometheus collects metrics from `/metrics` every 15 seconds: number of requests, response times, CPU and memory, predictions per label and the loaded model version. We also have 4 alert rules: `ApiDown`, `ModelNotLoaded`, `HighErrorRate` (more than 5% of requests fail for 5 minutes) and `HighLatency` (95% of requests slower than 1 second). We tested them with promtool and also live, when we stopped the API `ApiDown` fired after about a minute.
 
-**System metrics and alerts (Prometheus).** Prometheus scrapes the API's `/metrics` every 15 seconds: requests per endpoint and status code, latency, CPU and memory, the number of predictions per label (`sentiment_predictions_total`) and the loaded model version (`sentiment_model_info`). Four alert rules are checked every 15 seconds: `ApiDown`, `ModelNotLoaded`, `HighErrorRate` (more than 5% of requests return 5xx for 5 minutes, an SLO-style threshold) and `HighLatency` (95th percentile above 1 second). The rules have promtool unit tests, and we checked them live: after stopping the API, `ApiDown` fired within about a minute and resolved after a restart. Alerts are shown in Prometheus; notifications would need Alertmanager, which we did not add.
+For data drift we use Evidently. Every day the scheduler compares the crawled reviews with the training data. If there is drift the data is validated and a new model is trained, and it only goes to production if its F1 is higher.
 
-**Data drift (Evidently).** A daily scheduler compares the crawled reviews with the training data. Only input features (text length, word count) trigger retraining, because the balanced training data always differs from real reviews in stars and predictions. On drift, the data is validated and a new model is trained; it replaces production only if its test F1 is higher, and the API reloads it.
-
-Without this, the model would silently get worse as reviews change, and outages would go unnoticed.
+Without monitoring the model could slowly get worse and we wouldnt notice, and we also wouldnt know when the API is down.
 
 ![Prometheus: ApiDown firing while the API was stopped](figures/prometheus-alert-firing.png)
 
@@ -325,9 +310,9 @@ Without this, the model would silently get worse as reviews change, and outages 
 >
 > _Recommended length: 100-200 words + screenshots._
 
-Both: Optuna for the hyperparameter search and MLflow for tracking. Optuna's TPE sampler tries 20 settings per run (classifier LogisticRegression or LinearSVC, `C` from 0.01 to 10 on a log scale, word 1-grams or 1-2-grams, `min_df` 1-5, `max_features` 20k/50k/100k, `sublinear_tf`) and maximizes the validation macro F1. The search space is in the Hydra config.
+We used both. Optuna tries 20 settings in each run (LogisticRegression or LinearSVC, `C`, n-grams, `min_df`, `max_features`, `sublinear_tf`) and picks the one with the best validation F1. MLflow saves each training as one run and every Optuna trial as a nested run, together with the parameters, the data version, the config, the metrics and the model.
 
-In MLflow, each training run is one parent run (`optuna-search`) with one nested run per trial, in the experiment `sentiment-training`. The parent run logs the best parameters, the DVC data version, the config, the test metrics, the classification report and the model. Every run registers a new version of `sentiment-model`; the alias `production` moves only if the new test macro F1 is strictly higher. The current production model is version 3: TF-IDF (1-2-grams, `min_df` 2, 20,000 features, sublinear TF) with LinearSVC (`C` = 0.12), test macro F1 0.7001 and accuracy 0.701 (F1 per class: positive 0.82, negative 0.69, neutral 0.59). Later versions, for example version 9 with character n-grams (F1 0.6985), were registered but not promoted. We also tracked the error analysis and the drift reports in their own MLflow experiments.
+Every run registers a new version of `sentiment-model`, but the production alias only moves if the test F1 is better. Our production model is version 3: TF-IDF with LinearSVC, test macro F1 0.70 (positive 0.82, negative 0.69, neutral 0.59). For example version 9 with character n-grams got 0.6985 so it wasnt promoted.
 
 ![MLflow: the sentiment-training experiment with the Optuna trials as nested runs](figures/mlflow-experiments.png)
 
@@ -374,12 +359,14 @@ flowchart TD
     github["GitHub: PR -> CI (ruff, pre-commit, pytest) -> Docker build"] --> ghcr["ghcr.io image"]
 ```
 
-1. **Data.** `data/download_data.py` builds a balanced training set of 30,000 English reviews (10 categories) from the Hugging Face dataset McAuley-Lab/Amazon-Reviews-2023. Labels come from the stars (1-2 negative, 3 neutral, 4-5 positive). The CSV is versioned with DVC and stored on DagsHub; Great Expectations validates it before training.
-2. **Training.** `training/train.py` reads its hyperparameters from the Hydra config, runs an Optuna search, logs everything to MLflow and registers the model. The alias `production` moves only to a better model.
-3. **Serving.** The FastAPI app in Docker loads the production model from the registry and serves predictions and a demo page.
-4. **New data.** The crawler stores reviews from English Amazon pages in PostgreSQL.
-5. **Monitoring and retraining.** A local scheduler runs the retrain pipeline daily: Evidently compares the crawled reviews with the training data; on drift the data is validated, a model is trained (crawled reviews are added to the train split only, so the test set stays the same) and, if production changed, the API reloads the model. Prometheus collects the API metrics and evaluates the alert rules.
-6. **CI/CD.** Every change goes through a pull request; GitHub Actions runs linting, formatting, pre-commit and the tests, builds the image and pushes it to ghcr.io on `main`.
+How it works:
+
+1. Data: we take 30,000 English reviews from the Hugging Face dataset McAuley-Lab/Amazon-Reviews-2023. The labels come from the stars (1-2 negative, 3 neutral, 4-5 positive). The data is versioned with DVC and checked with Great Expectations.
+2. Training: `train.py` reads the Hydra config, runs Optuna, logs everything to MLflow and registers the model. Only a better model becomes production.
+3. Serving: the FastAPI app runs in Docker, loads the production model and returns predictions.
+4. New data: the crawler saves reviews from Amazon pages in PostgreSQL.
+5. Monitoring and retraining: every day the scheduler runs the retrain pipeline. Evidently checks for drift, then the data is validated and a new model is trained. The crawled reviews are only added to the train split so the test set stays the same. If the production model changes the API reloads it. Prometheus collects the API metrics and checks the alert rules.
+6. CI/CD: every change goes through a pull request. GitHub Actions runs the checks and the tests, builds the image and pushes it to ghcr.io.
 
 ### Question 20: Struggles
 
@@ -387,17 +374,15 @@ flowchart TD
 >
 > _Recommended length: 200-400 words._
 
-**Library versions between training and serving.** The API image installed newer versions of `numpy`, `scipy` and `cloudpickle` than the ones the model was trained with, although a pickled scikit-learn model should be loaded with the same versions. We pinned them to the training versions and made the API image take all versions from `requirements.txt` with `-c`. MLflow caused a similar problem: client and server versions had to match, and MLflow 2.x does not support pandas 3. We upgraded client and server together to 2.22.4 (first in a separate environment), migrated the MLflow database and pinned pandas to 2.2.3. MLflow artifacts were also a problem at first: with `--default-artifact-root`, the training script tried to write the model files to a path on our own machine instead of sending them to the server. With `--artifacts-destination` the server receives and stores the artifacts in its volume.
+Library versions: the API image installed newer versions of numpy, scipy and cloudpickle than the ones the model was trained with. We pinned them and made the API take its versions from `requirements.txt`. We had a similar problem with MLflow, the client and server versions have to match and MLflow 2 doesnt work with pandas 3. So we upgraded both to 2.22.4 and pinned pandas. At first MLflow also tried to save the model files on our own computer instead of on the server, we fixed it with `--artifacts-destination`.
 
-**Amazon blocks automated requests.** Live crawling often returns a captcha. We decided not to bypass it: the crawler identifies itself honestly and waits between requests, and when it is blocked the API suggests the second mode, importing a page saved in the browser. The demo page supports both.
+Amazon blocking the crawler: Amazon often shows a captcha. We decided not to bypass it. Instead you can save the page in the browser and upload it.
 
-**Drift always detected.** The training data is balanced, while real reviews are about 66% positive, so the star and prediction distributions always differed and every check reported drift. We changed the trigger to input features only (text length and word count) and report the other columns as information.
+Drift was always detected: our training data is balanced but real reviews are about 66% positive, so the stars and predictions were always different and every check said drift. Now only text length and word count can trigger retraining.
 
-**The neutral class.** Neutral has the lowest F1 (0.59). The error analysis showed that 89% of the errors involve neutral, partly because labels come from stars and many 3-star reviews read clearly positive or negative. Character n-grams did not help (0.6985 against 0.7001), so we kept the simpler model and documented sentence embeddings as the next step.
+The neutral class: neutral has the lowest F1 (0.59). 89% of the errors involve neutral, because many 3 star reviews actually sound positive or negative. We tried character n-grams but it didnt help.
 
-**Local scheduling.** A scheduled GitHub Actions job could not reach our local MLflow and PostgreSQL, so the scheduler runs on the same machine as the services and writes a history file as evidence.
-
-**Small data problems.** A review whose text was "n/a" became a missing value in pandas; Great Expectations caught it. On Windows, Smart App Control blocked some pre-commit executables; we skip only those hooks locally, and CI runs all of them.
+Scheduling: a GitHub Actions cron job couldnt reach our local services, so the scheduler runs on our own computer.
 
 ### Question 21: Contributions and AI tool usage
 
@@ -406,13 +391,13 @@ flowchart TD
 >
 > _Recommended length: 50-300 words._
 
-**Ceylin Küçük:** dataset download and DVC with DagsHub, Great Expectations validation, training with Optuna and MLflow, the Model Registry and promotion rule, the Hydra config, profiling and logging of the training, error analysis and model experiments, the Evidently drift report, the auto-retrain pipeline and scheduler, the Prometheus alert rules, and the README sections on data, model and monitoring.
+Ceylin Küçük: data download and DVC, Great Expectations, training with Optuna and MLflow, the model registry and promotion rule, the Hydra config, profiling, error analysis, the Evidently drift report, the retrain pipeline and scheduler, the Prometheus alerts, the load test and the README parts about data, model and monitoring.
 
-**Yusuf Bahadır Avcı:** the move from Java to Python, the FastAPI application, the crawler (live and saved-page modes, English marketplaces only), the database models, `/api/predict` and model reload, the Dockerfile and Docker Compose service for the API, GitHub Actions CI/CD with ghcr.io, Prometheus metrics, the demo page, and the first README.
+Yusuf Bahadır Avcı: moving the project from Java to Python, the FastAPI app, the crawler, the database models, `/api/predict` and model reload, the Dockerfile and the api service, GitHub Actions and ghcr.io, the Prometheus metrics, the demo page and the first README.
 
-**Together:** the end-to-end test, reviewing each other's pull requests, the README, this report and the presentation.
+Together: the end-to-end test, reviewing each others pull requests, the README, this report and the presentation.
 
-**Generative AI:** we used Claude Code (Anthropic) as a coding assistant in PyCharm. The rules it had to follow are in `CLAUDE.md` (folder ownership, Git workflow, which commands it must never run), and `PROJECT_CONTEXT.md` gave it the project's decisions. We used it to write code and tests, find bugs and draft documentation. Every change still went through a pull request, the tests and the other person's review, and we checked the numbers in the documentation against our own runs.
+AI tools: we used Claude Code in PyCharm as a coding assistant. We wrote rules for it in `CLAUDE.md` (for example which folders belong to who and which commands it should never run). We used it to write code and tests, find bugs, write documentation and help with this report. Every change still went through a pull request, the tests and a review from the other person.
 
 ### Question 22: Extras
 
@@ -421,9 +406,9 @@ flowchart TD
 >
 > _Recommended length: 0-200 words._
 
-- **Web crawler** for English Amazon pages, with a saved-page mode when Amazon blocks requests. It provides real, current reviews for drift detection and retraining.
-- **Demo page** (frontend at `GET /`): paste a product URL or upload a saved page, and it shows the share of positive, neutral and negative reviews, the model version, and the reviews where the stars and the predicted sentiment disagree.
-- **Automatic retraining with a safe promotion rule:** drift check, data validation, training with the crawled reviews, and promotion only if the new model is better, followed by an API reload without downtime.
-- **Data validation** with Great Expectations before every training run.
-- **Error analysis** (confusion matrix, F1 per category and review length, misclassified examples) logged to MLflow.
-- **Tested alert rules:** promtool unit tests for every Prometheus alert.
+- A web crawler for English Amazon pages, with a mode for saved pages when Amazon blocks us.
+- A demo page where you paste a product link and see the share of positive, neutral and negative reviews, and the reviews where the stars dont match the predicted sentiment.
+- Automatic retraining that only replaces the model if the new one is better, and reloads the API without downtime.
+- Data validation with Great Expectations before training.
+- Error analysis (confusion matrix, F1 by category and by review length) saved in MLflow.
+- Unit tests for our Prometheus alert rules.
